@@ -5,6 +5,7 @@ import gettext
 import hashlib
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 import re
 import socket
 import subprocess
@@ -23,7 +24,8 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gst", "1.0")
-from gi.repository import Gtk, GLib, Gst, Gio, Gdk
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gtk, GLib, Gst, Gio, Gdk, GdkPixbuf
 
 Gst.init(None)
 
@@ -88,6 +90,9 @@ class IdcTvPley(Gtk.Application):
         self._group_expanded = {}
         self.group_order = []
         self._channel_rows = {}
+        # Limit background image work: one thread per channel caused CPU and I/O spikes.
+        self._logo_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="idctv-logo")
+        self._current_logo_jobs = set()
         self.current_channel = None
         self.player_pipeline = None
         self.video_sink = None
@@ -889,18 +894,8 @@ class IdcTvPley(Gtk.Application):
         self.channel_info_description.set_text(description)
         self.channel_info_group.set_text(_("Группа: ") + (channel.group or _("Без категории")))
         self.channel_info_logo.set_from_icon_name("video-x-generic-symbolic")
-        self.channel_info_logo.set_pixel_size(64)
-        poster = getattr(channel, "poster_path", "")
-        if poster and os.path.isfile(poster):
-            try:
-                self.channel_info_logo.set_from_file(poster)
-                return
-            except Exception:
-                pass
-        self._load_channel_logo(channel, self.channel_info_logo)
-
-    def _load_channel_logo(self, channel, image):
-        """Load tvg-logo asynchronously and cache it locally, so the channel list stays responsive."""
+        self.channel_info_logo.set_pixel_    def _load_channel_logo(self, channel, image):
+        """Fetch and decode logos off the GTK thread with a small worker pool."""
         logo = (channel.logo or "").strip()
         if not logo:
             return
@@ -910,11 +905,9 @@ class IdcTvPley(Gtk.Application):
         if logo.startswith("file://"):
             logo = logo[7:]
         if not logo.startswith(("http://", "https://")):
-            try:
-                if Path(logo).is_file():
-                    image.set_from_file(logo)
-            except (OSError, TypeError):
-                pass
+            # Local files can be large too, so decode and scale them off-thread.
+            if Path(logo).is_file():
+                self._logo_executor.submit(self._decode_logo, logo, image)
             return
         cache_dir = Path.home() / ".cache" / "idctv-pley" / "logos"
         cache_key = hashlib.sha256(logo.encode("utf-8")).hexdigest()
@@ -922,14 +915,15 @@ class IdcTvPley(Gtk.Application):
         if suffix not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"):
             suffix = ".img"
         cached = cache_dir / (cache_key + suffix)
-        if cached.is_file():
-            image.set_from_file(str(cached))
-            return
+        self._logo_executor.submit(self._download_and_decode_logo, logo, cached, image)
 
-        def download_logo():
-            try:
-                cache_dir.mkdir(parents=True, exist_ok=True)
-                request = urllib.request.Request(logo, headers={"User-Agent": "Mozilla/5.0 IDC-TV-Player"})
+    def _download_and_decode_logo(self, url, cached, image):
+        try:
+            if not cached.is_file():
+                cached.parent.mkdir(parents=True, exist_ok=True)
+                request = urllib.request.Request(
+                    url, headers={"User-Agent": "Mozilla/5.0 IDC-TV-Player"}
+                )
                 with urllib.request.urlopen(request, timeout=8) as response:
                     data = response.read(3 * 1024 * 1024 + 1)
                 if not data or len(data) > 3 * 1024 * 1024:
@@ -937,9 +931,30 @@ class IdcTvPley(Gtk.Application):
                 temporary = cached.with_suffix(cached.suffix + ".tmp")
                 temporary.write_bytes(data)
                 temporary.replace(cached)
-                GLib.idle_add(self._set_logo_image, image, str(cached))
-            except Exception:
-                # A broken or unavailable logo should not prevent channel playback.
+            self._decode_logo(str(cached), image)
+        except Exception:
+            # A broken or unavailable logo must never block playback.
+            pass
+
+    def _decode_logo(self, path, image):
+        try:
+            # Scaling before handing the image to GTK avoids decoding full-size
+            # channel artwork on the UI thread.
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 112, 68, True)
+            if pixbuf:
+                GLib.idle_add(self._set_logo_pixbuf, image, pixbuf)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _set_logo_pixbuf(image, pixbuf):
+        try:
+            image.set_from_pixbuf(pixbuf)
+        except Exception:
+            pass
+        return GLib.SOURCE_REMOVE
+
+ailable logo should not prevent channel playback.
                 pass
 
         threading.Thread(target=download_logo, daemon=True).start()
@@ -1197,8 +1212,8 @@ class IdcTvPley(Gtk.Application):
                         if not poster.is_file():
                             temp = cache_dir / f"{key}.tmp.jpg"
                             result = subprocess.run(
-                                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-                                 "-ss", "00:00:03", "-i", str(path), "-frames:v", "1",
+                                ["nice", "-n", "10", "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                                 "-threads", "1", "-ss", "00:00:03", "-i", str(path), "-frames:v", "1",
                                  "-vf", "scale=180:110:force_original_aspect_ratio=decrease",
                                  "-y", str(temp)],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
