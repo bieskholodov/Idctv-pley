@@ -1,0 +1,39 @@
+name: Build Debian package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
+      - name: Validate Python syntax
+        run: python -m py_compile src/idctv_pley.py
+
+      - name: Build Debian package
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev
+          ./packaging/build-deb.sh
+
+      - name: Upload Debian package
+        uses: actions/upload-artifact@v6
+        with:
+          name: idctv-pley-deb
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 30
