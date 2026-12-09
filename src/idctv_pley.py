@@ -494,7 +494,7 @@ class IdcTvPley(Gtk.Application):
 
         window = Gtk.Window(application=self, title="Radar — подключение")
         self.radar_window = window
-        window.set_default_size(460, 430)
+        window.set_default_size(520, 600)
         window.set_resizable(False)
         window.set_transient_for(self.window)
         window.set_modal(False)
@@ -539,8 +539,11 @@ class IdcTvPley(Gtk.Application):
         self.radar_username_entry.set_text(self.radar_username)
         self.radar_username_entry.connect("changed", self._radar_username_changed)
         panel.append(self.radar_username_entry)
+        panel.append(Gtk.Label(label=_("Пароль"), xalign=0))
         self.radar_password_entry = Gtk.PasswordEntry()
-        self.radar_password_entry.set_placeholder_text(_("Пароль"))
+        self.radar_password_entry.set_placeholder_text(_("Введите пароль"))
+        self.radar_password_entry.set_show_peek_icon(True)
+        self.radar_password_entry.set_hexpand(True)
         panel.append(self.radar_password_entry)
 
         actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -568,12 +571,12 @@ class IdcTvPley(Gtk.Application):
         return False
 
     def _radar_address_changed(self, entry):
+        # Keep edits in memory; write state once when the window closes or an
+        # action is explicitly requested, rather than doing disk I/O per key.
         self.radar_server_address = entry.get_text().strip()
-        self._save_state()
 
     def _radar_username_changed(self, entry):
         self.radar_username = entry.get_text().strip()
-        self._save_state()
 
     def _radar_check_connection(self, _button):
         address = self.radar_address_entry.get_text().strip().rstrip("/")
@@ -590,14 +593,23 @@ class IdcTvPley(Gtk.Application):
         self.radar_server_address = address
         self._save_state()
         self.radar_status.set_text(_("Проверка адреса…"))
+        threading.Thread(target=self._radar_check_connection_worker, args=(address,), daemon=True).start()
+
+    def _radar_check_connection_worker(self, address):
         try:
             request = urllib.request.Request(address, method="GET")
             with urllib.request.urlopen(request, timeout=3) as response:
-                self.radar_status.set_text(_("Сервер отвечает: HTTP %(code)s") % {"code": response.status})
+                message = _("Сервер отвечает: HTTP %(code)s") % {"code": response.status}
         except urllib.error.HTTPError as exc:
-            self.radar_status.set_text(_("Сервер доступен, ответ HTTP %(code)s") % {"code": exc.code})
+            message = _("Сервер доступен, ответ HTTP %(code)s") % {"code": exc.code}
         except (OSError, TimeoutError, ValueError) as exc:
-            self.radar_status.set_text(_("Не удалось подключиться: %(error)s") % {"error": str(exc)})
+            message = _("Не удалось подключиться: %(error)s") % {"error": str(exc)}
+        GLib.idle_add(self._radar_set_status_if_open, message)
+
+    def _radar_set_status_if_open(self, message):
+        if self.radar_window and self.radar_status:
+            self.radar_status.set_text(message)
+        return GLib.SOURCE_REMOVE
 
     def _radar_auth_not_configured(self, _button, action):
         self.radar_server_address = self.radar_address_entry.get_text().strip()
