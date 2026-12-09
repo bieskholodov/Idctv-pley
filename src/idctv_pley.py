@@ -495,7 +495,7 @@ class IdcTvPley(Gtk.Application):
 
         window = Gtk.Window(application=self, title="Radarr — подключение")
         self.radar_window = window
-        window.set_default_size(640, 720)
+        window.set_default_size(620, 600)
         window.set_resizable(True)
         window.set_transient_for(self.window)
         window.set_modal(False)
@@ -506,7 +506,14 @@ class IdcTvPley(Gtk.Application):
         panel.set_margin_bottom(20)
         panel.set_margin_start(20)
         panel.set_margin_end(20)
-        window.set_child(panel)
+        # Keep the Radarr window usable on short laptop screens: the entire
+        # form scrolls vertically instead of hiding controls below the screen.
+        panel.set_hexpand(True)
+        panel.set_vexpand(False)
+        content_scroll = Gtk.ScrolledWindow()
+        content_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        content_scroll.set_child(panel)
+        window.set_child(content_scroll)
 
         title = Gtk.Label(label="Radarr")
         title.add_css_class("title-1")
