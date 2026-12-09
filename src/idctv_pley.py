@@ -536,6 +536,14 @@ class IdcTvPley(Gtk.Application):
                 self.radar_network_session = WebKit.NetworkSession.new(
                     str(webkit_data_dir), str(webkit_cache_dir)
                 )
+                # Explicitly persist Radarr authentication cookies. Do not rely
+                # only on implicit NetworkSession defaults: use WebKit's SQLite
+                # cookie store inside the same private application data folder.
+                cookie_manager = self.radar_network_session.get_cookie_manager()
+                cookie_manager.set_persistent_storage(
+                    str(webkit_data_dir / "cookies.sqlite"),
+                    WebKit.CookiePersistentStorage.SQLITE,
+                )
                 self.radar_web_view = WebKit.WebView(
                     network_session=self.radar_network_session
                 )
