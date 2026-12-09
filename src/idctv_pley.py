@@ -81,6 +81,8 @@ class IdcTvPley(Gtk.Application):
         super().__init__(application_id=APP_ID)
         self.channels = []
         self.visible_channels = []
+        self._group_expanded = {}
+        self._channel_rows = {}
         self.current_channel = None
         self.player_pipeline = None
         self.video_sink = None
@@ -521,43 +523,91 @@ class IdcTvPley(Gtk.Application):
         else:
             candidates = self.channels
         base_candidates = [
-            c for c in candidates
-            if (not query or query in c.name.casefold() or query in c.group.casefold())
-            and (self.view_mode != "favorites" or c.url in self.favorites)
+            channel for channel in candidates
+            if (not query or query in channel.name.casefold() or query in channel.group.casefold())
+            and (self.view_mode != "favorites" or channel.url in self.favorites)
         ]
-        # Sort channels by group, then by channel name, without adding group tabs.
         self.visible_channels = sorted(
             base_candidates,
-            key=lambda c: ((c.group or "Без категории").casefold(), c.name.casefold()),
+            key=lambda channel: ((channel.group or "Без категории").casefold(), channel.name.casefold()),
         )
+        self._channel_rows = {}
+        grouped = {}
         for channel in self.visible_channels:
-            row = Gtk.ListBoxRow()
-            row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            row_box.set_margin_top(6)
-            row_box.set_margin_bottom(6)
-            row_box.set_margin_start(9)
-            row_box.set_margin_end(9)
-            logo_image = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
-            logo_image.set_pixel_size(40)
-            logo_image.set_size_request(48, 40)
-            logo_image.set_valign(Gtk.Align.CENTER)
-            labels_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            labels_box.set_hexpand(True)
-            label = Gtk.Label(label=channel.name)
-            label.set_halign(Gtk.Align.START)
-            label.set_ellipsize(3)
-            group = Gtk.Label(label=channel.group)
-            group.add_css_class("dim-label")
-            group.set_halign(Gtk.Align.START)
-            labels_box.append(label)
-            labels_box.append(group)
-            row_box.append(logo_image)
-            row_box.append(labels_box)
-            row.set_child(row_box)
-            row.channel = channel
-            row.logo_image = logo_image
-            self.channel_list.append(row)
-            self._load_channel_logo(channel, logo_image)
+            group_name = (channel.group or "Без категории").strip() or "Без категории"
+            grouped.setdefault(group_name, []).append(channel)
+
+        for group_name in sorted(grouped, key=str.casefold):
+            channels = grouped[group_name]
+            header_row = Gtk.ListBoxRow()
+            header_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            header_box.set_margin_top(5)
+            header_box.set_margin_bottom(5)
+            header_box.set_margin_start(8)
+            header_box.set_margin_end(8)
+            toggle = Gtk.Button()
+            toggle.set_has_frame(False)
+            toggle.set_hexpand(True)
+            toggle.set_halign(Gtk.Align.FILL)
+            expanded = self._group_expanded.get(group_name, True) if hasattr(self, "_group_expanded") else True
+            arrow = "▾" if expanded else "▸"
+            toggle.set_label(f"{arrow}  {group_name}")
+            count = Gtk.Label(label=str(len(channels)))
+            count.add_css_class("dim-label")
+            header_box.append(toggle)
+            header_box.append(count)
+            header_row.set_child(header_box)
+            header_row.group_name = group_name
+            header_row.is_group_header = True
+            self.channel_list.append(header_row)
+
+            channel_rows = []
+            for channel in channels:
+                row = Gtk.ListBoxRow()
+                row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                row_box.set_margin_top(4)
+                row_box.set_margin_bottom(4)
+                row_box.set_margin_start(9)
+                row_box.set_margin_end(9)
+                logo_image = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
+                logo_image.set_pixel_size(32)
+                logo_image.set_size_request(40, 36)
+                logo_image.set_valign(Gtk.Align.CENTER)
+                labels_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                labels_box.set_hexpand(True)
+                label = Gtk.Label(label=channel.name)
+                label.set_halign(Gtk.Align.START)
+                label.set_ellipsize(3)
+                group_label = Gtk.Label(label=group_name)
+                group_label.add_css_class("dim-label")
+                group_label.set_halign(Gtk.Align.START)
+                labels_box.append(label)
+                labels_box.append(group_label)
+                row_box.append(logo_image)
+                row_box.append(labels_box)
+                row.set_child(row_box)
+                row.channel = channel
+                row.logo_image = logo_image
+                row.group_name = group_name
+                self.channel_list.append(row)
+                channel_rows.append(row)
+                self._channel_rows[channel.url] = row
+                self._load_channel_logo(channel, logo_image)
+
+            if not expanded:
+                for channel_row in channel_rows:
+                    channel_row.set_visible(False)
+
+            def toggle_group(_button, name=group_name, rows=channel_rows, button=toggle):
+                if not hasattr(self, "_group_expanded"):
+                    self._group_expanded = {}
+                now_expanded = not self._group_expanded.get(name, True)
+                self._group_expanded[name] = now_expanded
+                button.set_label(("▾  " if now_expanded else "▸  ") + name)
+                for channel_row in rows:
+                    channel_row.set_visible(now_expanded)
+
+            toggle.connect("clicked", toggle_group)
 
     def _load_channel_logo(self, channel, image):
         """Load tvg-logo asynchronously and cache it locally, so the channel list stays responsive."""
@@ -634,8 +684,9 @@ class IdcTvPley(Gtk.Application):
             index = (index + direction) % len(candidates)
         channel = candidates[index]
         self.current_channel = channel
-        row = self.channel_list.get_row_at_index(index)
-        if row and getattr(row, "channel", None) and row.channel.url == channel.url:
+        row = getattr(self, "_channel_rows", {}).get(channel.url)
+        if row:
+            row.set_visible(True)
             self.channel_list.select_row(row)
         self.play_selected()
 
