@@ -99,6 +99,7 @@ class IdcTvPley(Gtk.Application):
         self._video_rows = {}
         self._thumbnail_scan_running = False
         self._video_scan_running = False
+        self._video_list_generation = 0
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/idctv-pley-{os.getuid()}"
         os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
         self.volume_event_socket = os.path.join(runtime_dir, "idctv-pley-volume.sock")
@@ -1085,6 +1086,9 @@ class IdcTvPley(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def populate_video_library(self):
+        """Rebuild the video list in small batches to keep GTK responsive."""
+        self._video_list_generation += 1
+        generation = self._video_list_generation
         while row := self.channel_list.get_row_at_index(0):
             self.channel_list.remove(row)
         query = self.search.get_text().strip().casefold()
@@ -1097,7 +1101,13 @@ class IdcTvPley(Gtk.Application):
         videos.sort(key=lambda item: (0, recent_order[item.url]) if item.url in recent_order else (1, item.name.casefold()))
         self.visible_channels = videos
         self._video_rows = {}
-        for video in videos:
+        self._append_video_rows_batch(videos, 0, generation)
+
+    def _append_video_rows_batch(self, videos, start, generation):
+        if generation != self._video_list_generation or self.view_mode != "videos":
+            return GLib.SOURCE_REMOVE
+        end = min(start + 30, len(videos))
+        for video in videos[start:end]:
             row = Gtk.ListBoxRow()
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
             box.set_margin_top(6)
@@ -1108,7 +1118,6 @@ class IdcTvPley(Gtk.Application):
             icon.set_pixel_size(40)
             icon.set_size_request(112, 68)
             icon.set_valign(Gtk.Align.CENTER)
-            icon.set_pixel_size(96)
             poster = getattr(video, "poster_path", "")
             if poster and os.path.isfile(poster):
                 try:
@@ -1138,12 +1147,18 @@ class IdcTvPley(Gtk.Application):
             row.channel = video
             self._video_rows[video.url] = icon
             self.channel_list.append(row)
+
+        if end < len(videos):
+            GLib.timeout_add(1, self._append_video_rows_batch, videos, end, generation)
+            return GLib.SOURCE_REMOVE
+
         self.status.set_text(f"Видеотека: {len(videos)} из {len(self.library_videos)} видео · папок: {len(self.video_folders)}")
         if not self.video_folders:
             self.video_hint.set_text(_("Добавьте папку кнопкой «＋ Папка видео», чтобы создать локальную видеотеку."))
         elif not self.library_videos:
             self.video_hint.set_text(_("В выбранных папках видеофайлы не найдены. Проверьте папки и нажмите «Обновить видео»."))
         self._save_state()
+        return GLib.SOURCE_REMOVE
 
     def _start_thumbnail_scan(self):
         if self._thumbnail_scan_running or not self.library_videos or not shutil.which("ffmpeg"):
