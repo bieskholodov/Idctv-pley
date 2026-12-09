@@ -22,7 +22,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gst", "1.0")
-from gi.repository import Gtk, GLib, Gst
+from gi.repository import Gtk, GLib, Gst, Gio
 
 Gst.init(None)
 
@@ -124,7 +124,16 @@ class IdcTvPley(Gtk.Application):
         header.set_title_widget(Gtk.Label(label="IDC TV Player"))
         self.window.set_titlebar(header)
 
-        # No app-specific theme override: GTK follows the desktop's appearance settings.
+        # GTK 4 apps do not consistently inherit GNOME's color-scheme on all
+        # Debian 13 setups. Mirror GNOME's preference and watch for live changes.
+        self._system_interface_settings = None
+        self._gtk_settings = Gtk.Settings.get_default()
+        self._apply_system_theme()
+        try:
+            self._system_interface_settings = Gio.Settings.new("org.gnome.desktop.interface")
+            self._system_interface_settings.connect("changed::color-scheme", self._on_system_color_scheme_changed)
+        except (GLib.Error, TypeError):
+            self._system_interface_settings = None
 
         import_button = Gtk.Button(label=_("＋ Плейлист"))
         import_button.connect("clicked", self.choose_playlist)
@@ -330,6 +339,26 @@ class IdcTvPley(Gtk.Application):
         # Discover DLNA renderers automatically after the main window is shown.
         # This restores the saved TV selection without requiring the Sound/DLNA panel to be opened.
         GLib.idle_add(self.scan_dlna, None)
+
+    def _apply_system_theme(self):
+        settings = getattr(self, "_gtk_settings", None)
+        if settings is None:
+            return
+        dark = False
+        interface = getattr(self, "_system_interface_settings", None)
+        if interface is not None:
+            try:
+                dark = interface.get_string("color-scheme") == "prefer-dark"
+            except (GLib.Error, TypeError):
+                pass
+        # GTK 4.18 on Debian 13 exposes this preference on GtkSettings.
+        # Do not change the global theme name or force a theme for the desktop.
+        prop = settings.find_property("gtk-application-prefer-dark-theme")
+        if prop is not None:
+            settings.set_property("gtk-application-prefer-dark-theme", dark)
+
+    def _on_system_color_scheme_changed(self, _settings, _key):
+        self._apply_system_theme()
 
     def _hide_sound_window(self, _window):
         self.sound_window.set_visible(False)
