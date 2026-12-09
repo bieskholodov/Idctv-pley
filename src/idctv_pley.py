@@ -124,8 +124,14 @@ class IdcTvPley(Gtk.Application):
         header.set_title_widget(Gtk.Label(label="IDC TV Player"))
         self.window.set_titlebar(header)
 
-        # Follow the active desktop GTK theme (light/dark and accent colors).
-        # Do not install a custom CSS provider or force gtk-application-prefer-dark-theme.
+        # Provide an explicit light/dark switch while keeping native GTK styling.
+        self.gtk_settings = Gtk.Settings.get_default()
+        self._original_gtk_theme = self.gtk_settings.get_property("gtk-theme-name") if self.gtk_settings else None
+        self._dark_theme = False
+        theme_button = Gtk.ToggleButton(label=_("Тёмная тема"))
+        theme_button.set_tooltip_text(_("Переключить светлую и тёмную тему приложения"))
+        theme_button.connect("toggled", self._toggle_theme)
+        header.pack_end(theme_button)
 
         import_button = Gtk.Button(label=_("＋ Плейлист"))
         import_button.connect("clicked", self.choose_playlist)
@@ -332,6 +338,22 @@ class IdcTvPley(Gtk.Application):
         # Discover DLNA renderers automatically after the main window is shown.
         # This restores the saved TV selection without requiring the Sound/DLNA panel to be opened.
         GLib.idle_add(self.scan_dlna, None)
+
+    def _toggle_theme(self, button):
+        self._dark_theme = button.get_active()
+        settings = getattr(self, "gtk_settings", None)
+        if not settings:
+            return
+        # GTK versions/themes differ: prefer the dark-theme preference when
+        # available, otherwise switch between the standard Adwaita variants.
+        prop = settings.find_property("gtk-application-prefer-dark-theme")
+        if prop is not None:
+            settings.set_property("gtk-application-prefer-dark-theme", self._dark_theme)
+        else:
+            settings.set_property(
+                "gtk-theme-name",
+                "Adwaita-dark" if self._dark_theme else (self._original_gtk_theme or "Adwaita"),
+            )
 
     def _hide_sound_window(self, _window):
         self.sound_window.set_visible(False)
