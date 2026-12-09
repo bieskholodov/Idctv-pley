@@ -521,7 +521,25 @@ class IdcTvPley(Gtk.Application):
             page.append(toolbar)
             self.radar_address_label = address_label
             if WebKit is not None:
-                self.radar_web_view = WebKit.WebView()
+                # Keep WebKit cookies and website storage in the user's persistent
+                # data directory so Radarr login survives application restarts.
+                webkit_data_dir = Path.home() / ".local" / "share" / "idctv-pley" / "webkit-data"
+                webkit_cache_dir = Path.home() / ".cache" / "idctv-pley" / "webkit-cache"
+                webkit_data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                webkit_cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                try:
+                    os.chmod(webkit_data_dir.parent, 0o700)
+                    os.chmod(webkit_data_dir, 0o700)
+                except OSError:
+                    pass
+                self.radar_website_data_manager = WebKit.WebsiteDataManager(
+                    base_data_directory=str(webkit_data_dir),
+                    base_cache_directory=str(webkit_cache_dir),
+                )
+                self.radar_web_context = WebKit.WebContext(
+                    website_data_manager=self.radar_website_data_manager
+                )
+                self.radar_web_view = WebKit.WebView.new_with_context(self.radar_web_context)
                 self.radar_web_view.set_hexpand(True)
                 self.radar_web_view.set_vexpand(True)
                 self.radar_web_view.load_uri(address)
