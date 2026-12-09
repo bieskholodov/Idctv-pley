@@ -541,7 +541,6 @@ class IdcTvPley(Gtk.Application):
         panel.append(self.radar_username_entry)
         panel.append(Gtk.Label(label=_("Пароль"), xalign=0))
         self.radar_password_entry = Gtk.PasswordEntry()
-        self.radar_password_entry.set_placeholder_text(_("Введите пароль"))
         self.radar_password_entry.set_show_peek_icon(True)
         self.radar_password_entry.set_hexpand(True)
         panel.append(self.radar_password_entry)
