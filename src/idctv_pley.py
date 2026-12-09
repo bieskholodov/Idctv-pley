@@ -120,6 +120,9 @@ class IdcTvPley(Gtk.Application):
             return
         self.window = Gtk.ApplicationWindow(application=self, title="IDC TV Player")
         self.window.set_default_size(1100, 720)
+        main_key_controller = Gtk.EventControllerKey.new()
+        main_key_controller.connect("key-pressed", self._player_key_pressed)
+        self.window.add_controller(main_key_controller)
         self.window.set_size_request(900, 560)
         self.window.set_resizable(True)
         self.window.connect("close-request", self._main_close_requested)
@@ -955,9 +958,22 @@ class IdcTvPley(Gtk.Application):
         self.quit()
         return GLib.SOURCE_REMOVE
 
+    def _player_key_pressed(self, _controller, keyval, _keycode, _state):
+        # Left/right arrow keys switch channels while the player is active.
+        if keyval in (65361, 65363) and self.current_channel:
+            focus = self.window.get_focus() if self.window else None
+            if isinstance(focus, (Gtk.Entry, Gtk.TextView, Gtk.SearchEntry)):
+                return False
+            self.play_adjacent_channel(-1 if keyval == 65361 else 1)
+            return True
+        return False
+
     def _fullscreen_key_pressed(self, _controller, keyval, _keycode, _state):
         if keyval == 65307:  # Escape
             self._leave_fullscreen()
+            return True
+        if keyval in (65361, 65363) and self.current_channel:
+            self.play_adjacent_channel(-1 if keyval == 65361 else 1)
             return True
         return False
 
