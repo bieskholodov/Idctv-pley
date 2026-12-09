@@ -1621,17 +1621,23 @@ class IdcTvPley(Gtk.Application):
                 pass
 
     def _subtitle_track_selected(self, dropdown, _pspec):
+        # Log entry before guards so we can tell whether GTK emits notify::selected.
+        selected = dropdown.get_selected()
+        print(
+            "[IDCTV-SUBTITLE] handler-enter selected=%s updating=%s pipeline=%s"
+            % (selected, self._updating_track_controls, bool(self.player_pipeline)),
+            flush=True,
+        )
         if self._updating_track_controls or not self.player_pipeline:
             return
-        selected = dropdown.get_selected()
         if selected == Gtk.INVALID_LIST_POSITION:
             return
         try:
-            # Log the actual playbin state so subtitle behavior can be diagnosed.
             flags_before = self.player_pipeline.get_property("flags")
             text_before = self.player_pipeline.get_property("current-text")
             if selected == 0:
-                # Keep the current-text index unchanged: -1 means automatic.
+                # Explicitly deselect the text stream and disable subtitle rendering.
+                self.player_pipeline.set_property("current-text", -1)
                 self.player_pipeline.set_property(
                     "flags", flags_before & ~Gst.PlayFlags.TEXT
                 )
@@ -1659,6 +1665,7 @@ class IdcTvPley(Gtk.Application):
                 flush=True,
             )
         except (TypeError, AttributeError, ValueError, GLib.Error) as exc:
+            print("[IDCTV-SUBTITLE] handler-error %r" % (exc,), flush=True)
             self.status.set_text(_("Не удалось изменить дорожку субтитров: %s") % exc)
 
     def _subtitle_track_label(self, pipeline, index):
