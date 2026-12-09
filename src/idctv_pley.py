@@ -549,7 +549,34 @@ class IdcTvPley(Gtk.Application):
         panel.append(note)
 
         panel.append(Gtk.Separator())
-        movies_title = Gtk.Label(label=_("Видеотека Radarr"))
+        search_title = Gtk.Label(label=_("Найти новый фильм"))
+        search_title.add_css_class("title-2")
+        search_title.set_halign(Gtk.Align.START)
+        panel.append(search_title)
+        search_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.radar_catalog_search = Gtk.SearchEntry()
+        self.radar_catalog_search.set_placeholder_text(_("Название фильма…"))
+        self.radar_catalog_search.set_hexpand(True)
+        self.radar_catalog_search.connect("activate", self._radar_search_catalog)
+        search_box.append(self.radar_catalog_search)
+        search_button = Gtk.Button(label=_("Найти"))
+        search_button.connect("clicked", self._radar_search_catalog)
+        search_box.append(search_button)
+        panel.append(search_box)
+        self.radar_catalog_status = Gtk.Label(label=_("Введи название фильма для поиска."))
+        self.radar_catalog_status.set_wrap(True)
+        self.radar_catalog_status.set_halign(Gtk.Align.START)
+        panel.append(self.radar_catalog_status)
+        catalog_scroll = Gtk.ScrolledWindow()
+        catalog_scroll.set_min_content_height(130)
+        self.radar_catalog_list = Gtk.ListBox()
+        self.radar_catalog_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.radar_catalog_list.add_css_class("boxed-list")
+        catalog_scroll.set_child(self.radar_catalog_list)
+        panel.append(catalog_scroll)
+
+        panel.append(Gtk.Separator())
+        movies_title = Gtk.Label(label=_("Фильмы на сервере"))
         movies_title.add_css_class("title-2")
         movies_title.set_halign(Gtk.Align.START)
         panel.append(movies_title)
@@ -674,6 +701,7 @@ class IdcTvPley(Gtk.Application):
                 monitored = bool(movie.get("monitored", False))
                 path = str(movie.get("path") or "")
                 cleaned.append({
+                    "id": int(movie.get("id", 0)),
                     "title": title,
                     "year": str(year) if year else "",
                     "has_file": has_file,
@@ -747,6 +775,11 @@ class IdcTvPley(Gtk.Application):
                 path.set_wrap(True)
                 path.add_css_class("dim-label")
                 box.append(path)
+            remove_button = Gtk.Button(label=_("Удалить с сервера…"))
+            remove_button.set_halign(Gtk.Align.START)
+            remove_button.add_css_class("destructive-action")
+            remove_button.connect("clicked", self._radar_confirm_remove_movie, movie)
+            box.append(remove_button)
             row.set_child(box)
             self.radar_movies_list.append(row)
             visible += 1
@@ -759,6 +792,176 @@ class IdcTvPley(Gtk.Application):
             label.set_wrap(True)
             empty.set_child(label)
             self.radar_movies_list.append(empty)
+        return GLib.SOURCE_REMOVE
+
+    def _radar_api_request(self, address, api_key, endpoint, method="GET", payload=None):
+        data = None if payload is None else json.dumps(payload).encode("utf-8")
+        headers = {"X-Api-Key": api_key, "Accept": "application/json"}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(address.rstrip("/") + endpoint, data=data, headers=headers, method=method)
+        with urllib.request.urlopen(request, timeout=15) as response:
+            raw = response.read(4 * 1024 * 1024)
+            return json.loads(raw.decode("utf-8", "replace")) if raw else None
+
+    def _radar_search_catalog(self, _button=None):
+        query = self.radar_catalog_search.get_text().strip()
+        if len(query) < 2:
+            self.radar_catalog_status.set_text(_("Введи хотя бы два символа."))
+            return
+        address = self.radar_address_entry.get_text().strip().rstrip("/")
+        api_key = self.radar_api_key_entry.get_text().strip()
+        if not address or not api_key:
+            self.radar_catalog_status.set_text(_("Сначала укажи адрес и API-ключ Radarr."))
+            return
+        self.radar_catalog_status.set_text(_("Ищу фильмы…"))
+        threading.Thread(target=self._radar_search_catalog_worker, args=(address, api_key, query), daemon=True).start()
+
+    def _radar_search_catalog_worker(self, address, api_key, query):
+        try:
+            from urllib.parse import urlencode
+            result = self._radar_api_request(address, api_key, "/api/v3/movie/lookup?" + urlencode({"term": query}))
+            if not isinstance(result, list):
+                raise ValueError(_("Radarr вернул неожиданный ответ поиска."))
+            GLib.idle_add(self._radar_display_catalog, result[:40], None)
+        except urllib.error.HTTPError as exc:
+            message = _("API-ключ не принят или доступ запрещён.") if exc.code in (401, 403) else _("Ошибка Radarr: HTTP %(code)d") % {"code": exc.code}
+            GLib.idle_add(self._radar_display_catalog, None, message)
+        except (OSError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+            GLib.idle_add(self._radar_display_catalog, None, _("Ошибка поиска: %(error)s") % {"error": str(exc)})
+
+    def _radar_display_catalog(self, movies, error):
+        if not self.radar_window:
+            return GLib.SOURCE_REMOVE
+        listing = self.radar_catalog_list
+        child = listing.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            listing.remove(child)
+            child = nxt
+        if error:
+            self.radar_catalog_status.set_text(error)
+            return GLib.SOURCE_REMOVE
+        existing = {m["title"].casefold() for m in getattr(self, "_radar_movies", [])}
+        for movie in movies or []:
+            title_text = str(movie.get("title") or _("Без названия"))
+            year = movie.get("year")
+            row = Gtk.ListBoxRow()
+            outer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            outer.set_margin_top(6); outer.set_margin_bottom(6)
+            outer.set_margin_start(8); outer.set_margin_end(8)
+            label = Gtk.Label(label=title_text + (" (" + str(year) + ")" if year else ""), xalign=0)
+            label.set_wrap(True); label.set_hexpand(True)
+            outer.append(label)
+            if title_text.casefold() in existing:
+                button = Gtk.Button(label=_("Уже добавлен"))
+                button.set_sensitive(False)
+            else:
+                button = Gtk.Button(label=_("Добавить и искать"))
+                button.connect("clicked", self._radar_add_movie, movie)
+            outer.append(button)
+            row.set_child(outer)
+            listing.append(row)
+        self.radar_catalog_status.set_text(_("Найдено вариантов: %(count)d") % {"count": len(movies or [])})
+        return GLib.SOURCE_REMOVE
+
+    def _radar_add_movie(self, _button, movie):
+        address = self.radar_address_entry.get_text().strip().rstrip("/")
+        api_key = self.radar_api_key_entry.get_text().strip()
+        if not address or not api_key:
+            self.radar_catalog_status.set_text(_("Сначала укажи адрес и API-ключ."))
+            return
+        self.radar_catalog_status.set_text(_("Добавляю фильм в Radarr и запускаю поиск…"))
+        threading.Thread(target=self._radar_add_movie_worker, args=(address, api_key, movie), daemon=True).start()
+
+    def _radar_add_movie_worker(self, address, api_key, movie):
+        try:
+            roots = self._radar_api_request(address, api_key, "/api/v3/rootfolder")
+            profiles = self._radar_api_request(address, api_key, "/api/v3/qualityprofile")
+            if not roots or not profiles:
+                raise ValueError(_("В Radarr не настроена папка для фильмов или профиль качества. Настрой их в веб-интерфейсе Radarr."))
+            root = roots[0]
+            profile = profiles[0]
+            payload = {
+                "title": movie.get("title"),
+                "year": movie.get("year"),
+                "tmdbId": movie.get("tmdbId"),
+                "titleSlug": movie.get("titleSlug", ""),
+                "images": movie.get("images", []),
+                "overview": movie.get("overview", ""),
+                "runtime": movie.get("runtime", 0),
+                "genres": movie.get("genres", []),
+                "rootFolderPath": root.get("path"),
+                "qualityProfileId": profile.get("id"),
+                "monitored": True,
+                "minimumAvailability": "released",
+                "addOptions": {"searchForMovie": True},
+            }
+            added = self._radar_api_request(address, api_key, "/api/v3/movie", "POST", payload)
+            GLib.idle_add(self._radar_add_movie_done, str(added.get("title", movie.get("title", ""))), None)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 400:
+                message = _("Radarr не принял фильм. Возможно, он уже добавлен или данные неполные.")
+            elif exc.code in (401, 403):
+                message = _("Доступ запрещён: проверь API-ключ.")
+            else:
+                message = _("Ошибка добавления: HTTP %(code)d") % {"code": exc.code}
+            GLib.idle_add(self._radar_add_movie_done, "", message)
+        except (OSError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+            GLib.idle_add(self._radar_add_movie_done, "", _("Не удалось добавить фильм: %(error)s") % {"error": str(exc)})
+
+    def _radar_add_movie_done(self, title, error):
+        if error:
+            self.radar_catalog_status.set_text(error)
+        else:
+            self.radar_catalog_status.set_text(_("Добавлено: %(title)s. Поиск и загрузка запрошены в Radarr.") % {"title": title})
+            self._radar_load_movies()
+        return GLib.SOURCE_REMOVE
+
+    def _radar_confirm_remove_movie(self, _button, movie):
+        dialog = Gtk.MessageDialog(
+            transient_for=self.radar_window, modal=True,
+            message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.NONE,
+            text=_("Удалить фильм «%(title)s»?") % {"title": movie["title"]},
+        )
+        dialog.set_secondary_text(_("Можно удалить только запись из Radarr или также удалить видеофайлы с диска. Удаление файлов необратимо."))
+        dialog.add_button(_("Отмена"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(_("Удалить только из Radarr"), 1)
+        dialog.add_button(_("Удалить вместе с файлами"), 2)
+        dialog.connect("response", self._radar_remove_dialog_response, movie)
+        dialog.present()
+
+    def _radar_remove_dialog_response(self, dialog, response, movie):
+        dialog.destroy()
+        if response not in (1, 2):
+            return
+        address = self.radar_address_entry.get_text().strip().rstrip("/")
+        api_key = self.radar_api_key_entry.get_text().strip()
+        if not address or not api_key or not movie.get("id"):
+            self.radar_movies_status.set_text(_("Не удалось определить фильм или настройки подключения."))
+            return
+        threading.Thread(target=self._radar_remove_movie_worker, args=(address, api_key, movie, response == 2), daemon=True).start()
+
+    def _radar_remove_movie_worker(self, address, api_key, movie, delete_files):
+        try:
+            from urllib.parse import urlencode
+            query = urlencode({"deleteFiles": "true" if delete_files else "false"})
+            self._radar_api_request(address, api_key, "/api/v3/movie/" + str(int(movie["id"])) + "?" + query, "DELETE")
+            GLib.idle_add(self._radar_remove_movie_done, movie["title"], delete_files, None)
+        except urllib.error.HTTPError as exc:
+            GLib.idle_add(self._radar_remove_movie_done, movie["title"], delete_files, _("Удаление не выполнено: HTTP %(code)d") % {"code": exc.code})
+        except (OSError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+            GLib.idle_add(self._radar_remove_movie_done, movie["title"], delete_files, _("Ошибка удаления: %(error)s") % {"error": str(exc)})
+
+    def _radar_remove_movie_done(self, title, delete_files, error):
+        if error:
+            self.radar_movies_status.set_text(error)
+        else:
+            self.radar_movies_status.set_text(
+                _("Фильм удалён из Radarr вместе с файлами.") if delete_files
+                else _("Фильм удалён из списка Radarr; файлы на диске сохранены.")
+            )
+            self._radar_load_movies()
         return GLib.SOURCE_REMOVE
 
     def toggle_sidebar(self, _button=None):
