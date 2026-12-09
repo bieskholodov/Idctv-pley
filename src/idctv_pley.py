@@ -273,7 +273,8 @@ class IdcTvPley(Gtk.Application):
         fullscreen.set_tooltip_text("Двойной щелчок по видео также включает и выключает полный экран")
         fullscreen.connect("clicked", lambda _b: self.toggle_fullscreen())
         controls.attach(fullscreen, 2, 1, 1, 1)
-        # Keep all six playback controls together above the video area.
+        # Add controls to the box, then move them to the first position above video.
+        right.append(controls)
         right.reorder_child_after(controls, None)
 
         self.sound_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
