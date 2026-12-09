@@ -2,9 +2,6 @@
 
 GTK 4 IPTV player for Debian with M3U playlist support, GStreamer playback, DLNA renderer discovery/control, and synchronized volume controls.
 
-## Recovered source
-
-This repository was reconstructed after the original GitHub repository was deleted. The application and DLNA volume helper were recovered from the installed Debian package 0.3.2. The original Git history and source-only files could not be restored, so this is a recovery baseline.
 
 ## Build a Debian package locally
 
