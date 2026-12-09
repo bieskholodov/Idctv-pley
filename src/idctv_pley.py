@@ -124,6 +124,9 @@ class IdcTvPley(Gtk.Application):
         self.playlist_cache_path = self.state_path.parent / "last-playlist.m3u"
         self.playlist_source = ""
         self.playlist_title = ""
+        self.radar_server_address = ""
+        self.radar_username = ""
+        self.radar_window = None
         self.saved_renderer_location = ""
         self.saved_renderer_udn = ""
         self.saved_renderer_name = ""
@@ -180,6 +183,10 @@ class IdcTvPley(Gtk.Application):
         self.url_button.set_tooltip_text(_("Добавить плейлист по URL"))
         self.url_button.connect("clicked", self.prompt_playlist_url)
         header.pack_start(self.url_button)
+        self.radar_button = Gtk.Button(label="Radar")
+        self.radar_button.set_tooltip_text(_("Подключение к локальному серверу Radar"))
+        self.radar_button.connect("clicked", self.open_radar_window)
+        header.pack_start(self.radar_button)
         self.video_add_button = Gtk.Button(label=_("＋ Видео"))
         self.video_add_button.set_tooltip_text(_("Добавить папку с видео"))
         self.video_add_button.connect("clicked", self.choose_video_folder)
@@ -479,6 +486,135 @@ class IdcTvPley(Gtk.Application):
         # Discover DLNA renderers automatically after the main window is shown.
         # This restores the saved TV selection without requiring the Sound/DLNA panel to be opened.
         GLib.idle_add(self.scan_dlna, None)
+
+    def open_radar_window(self, _button=None):
+        if self.radar_window:
+            self.radar_window.present()
+            return
+
+        window = Gtk.Window(application=self, title="Radar — подключение")
+        self.radar_window = window
+        window.set_default_size(460, 430)
+        window.set_resizable(False)
+        window.set_transient_for(self.window)
+        window.set_modal(False)
+        window.connect("close-request", self._close_radar_window)
+
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        panel.set_margin_top(20)
+        panel.set_margin_bottom(20)
+        panel.set_margin_start(20)
+        panel.set_margin_end(20)
+        window.set_child(panel)
+
+        title = Gtk.Label(label="Radar")
+        title.add_css_class("title-1")
+        title.set_halign(Gtk.Align.START)
+        panel.append(title)
+        hint = Gtk.Label(label=_("Укажи адрес локального сервера. Адрес сохранится после перезапуска программы."))
+        hint.set_wrap(True)
+        hint.set_halign(Gtk.Align.START)
+        panel.append(hint)
+
+        panel.append(Gtk.Label(label=_("Адрес сервера"), xalign=0))
+        self.radar_address_entry = Gtk.Entry()
+        self.radar_address_entry.set_placeholder_text("http://192.168.100.100:8080")
+        self.radar_address_entry.set_text(self.radar_server_address)
+        self.radar_address_entry.set_hexpand(True)
+        self.radar_address_entry.connect("changed", self._radar_address_changed)
+        panel.append(self.radar_address_entry)
+
+        check = Gtk.Button(label=_("Проверить соединение"))
+        check.connect("clicked", self._radar_check_connection)
+        panel.append(check)
+        self.radar_status = Gtk.Label(label=_("Адрес ещё не проверен."))
+        self.radar_status.set_wrap(True)
+        self.radar_status.set_halign(Gtk.Align.START)
+        panel.append(self.radar_status)
+        panel.append(Gtk.Separator())
+
+        panel.append(Gtk.Label(label=_("Учётная запись"), xalign=0))
+        self.radar_username_entry = Gtk.Entry()
+        self.radar_username_entry.set_placeholder_text(_("Имя пользователя или email"))
+        self.radar_username_entry.set_text(self.radar_username)
+        self.radar_username_entry.connect("changed", self._radar_username_changed)
+        panel.append(self.radar_username_entry)
+        self.radar_password_entry = Gtk.PasswordEntry()
+        self.radar_password_entry.set_placeholder_text(_("Пароль"))
+        panel.append(self.radar_password_entry)
+
+        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        login = Gtk.Button(label=_("Войти"))
+        login.set_hexpand(True)
+        login.connect("clicked", self._radar_auth_not_configured, "login")
+        actions.append(login)
+        register = Gtk.Button(label=_("Регистрация"))
+        register.set_hexpand(True)
+        register.connect("clicked", self._radar_auth_not_configured, "register")
+        actions.append(register)
+        panel.append(actions)
+        note = Gtk.Label(label=_("Адрес и имя пользователя сохраняются автоматически. Пароль не сохраняется в открытом виде. Для реального входа и регистрации нужно подключить API твоего сервера Radar."))
+        note.set_wrap(True)
+        note.set_halign(Gtk.Align.START)
+        note.add_css_class("dim-label")
+        panel.append(note)
+        window.present()
+
+    def _close_radar_window(self, window):
+        self.radar_server_address = self.radar_address_entry.get_text().strip()
+        self.radar_username = self.radar_username_entry.get_text().strip()
+        self._save_state()
+        self.radar_window = None
+        return False
+
+    def _radar_address_changed(self, entry):
+        self.radar_server_address = entry.get_text().strip()
+        self._save_state()
+
+    def _radar_username_changed(self, entry):
+        self.radar_username = entry.get_text().strip()
+        self._save_state()
+
+    def _radar_check_connection(self, _button):
+        address = self.radar_address_entry.get_text().strip().rstrip("/")
+        if not address:
+            self.radar_status.set_text(_("Введи адрес сервера Radar."))
+            return
+        if not re.match(r"^https?://", address, re.I):
+            address = "http://" + address
+            self.radar_address_entry.set_text(address)
+        parsed = urlparse(address)
+        if not parsed.netloc:
+            self.radar_status.set_text(_("Неверный адрес. Пример: http://192.168.100.100:8080"))
+            return
+        self.radar_server_address = address
+        self._save_state()
+        self.radar_status.set_text(_("Проверка адреса…"))
+        try:
+            request = urllib.request.Request(address, method="GET")
+            with urllib.request.urlopen(request, timeout=3) as response:
+                self.radar_status.set_text(_("Сервер отвечает: HTTP %(code)s") % {"code": response.status})
+        except urllib.error.HTTPError as exc:
+            self.radar_status.set_text(_("Сервер доступен, ответ HTTP %(code)s") % {"code": exc.code})
+        except (OSError, TimeoutError, ValueError) as exc:
+            self.radar_status.set_text(_("Не удалось подключиться: %(error)s") % {"error": str(exc)})
+
+    def _radar_auth_not_configured(self, _button, action):
+        self.radar_server_address = self.radar_address_entry.get_text().strip()
+        self.radar_username = self.radar_username_entry.get_text().strip()
+        self._save_state()
+        message = _("Сначала укажи и проверь адрес сервера Radar.") if not self.radar_server_address else _(
+            "Окно и сохранение настроек готовы, но реальный %(action)s ещё не подключён: нужен формат API локального сервера Radar."
+        ) % {"action": _("вход") if action == "login" else _("регистрация")}
+        dialog = Gtk.MessageDialog(
+            transient_for=self.radar_window,
+            modal=True,
+            message_type=Gtk.MessageType.INFO,
+            buttons=Gtk.ButtonsType.OK,
+            text=message,
+        )
+        dialog.connect("response", lambda d, _r: d.destroy())
+        dialog.present()
 
     def toggle_sidebar(self, _button=None):
         visible = not self.sidebar.get_visible()
@@ -1706,6 +1842,8 @@ class IdcTvPley(Gtk.Application):
             self.recent_channels = [item for item in state.get("recent_channels", []) if isinstance(item, dict) and item.get("url")][:50]
             self.playlist_source = str(state.get("playlist_source", ""))
             self.playlist_title = str(state.get("playlist_title", ""))
+            self.radar_server_address = str(state.get("radar_server_address", ""))
+            self.radar_username = str(state.get("radar_username", ""))
             self.saved_renderer_location = str(state.get("selected_renderer_location", ""))
             self.saved_renderer_udn = str(state.get("selected_renderer_udn", ""))
             self.saved_renderer_name = str(state.get("selected_renderer_name", ""))
@@ -1723,6 +1861,8 @@ class IdcTvPley(Gtk.Application):
             self.recent_channels = []
             self.playlist_source = ""
             self.playlist_title = ""
+            self.radar_server_address = ""
+            self.radar_username = ""
             self.saved_renderer_location = ""
             self.saved_renderer_udn = ""
             self.saved_renderer_name = ""
@@ -1744,6 +1884,8 @@ class IdcTvPley(Gtk.Application):
                 "recent_channels": self.recent_channels[:50],
                 "playlist_source": self.playlist_source,
                 "playlist_title": self.playlist_title,
+                "radar_server_address": getattr(self, "radar_server_address", ""),
+                "radar_username": getattr(self, "radar_username", ""),
                 "selected_renderer_location": self.saved_renderer_location,
                 "selected_renderer_udn": self.saved_renderer_udn,
                 "selected_renderer_name": self.saved_renderer_name,
