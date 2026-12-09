@@ -47,6 +47,7 @@ class Channel:
     url: str
     group: str = "Без категории"
     logo: str = ""
+    description: str = ""
 
 
 def run_command(args, timeout=3):
@@ -59,7 +60,7 @@ def run_command(args, timeout=3):
 
 def parse_m3u(text):
     channels = []
-    name, group, logo = "", "Без категории", ""
+    name, group, logo, description = "", "Без категории", "", ""
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
@@ -70,9 +71,11 @@ def parse_m3u(text):
             group = match.group(1).strip() if match else "Без категории"
             match = re.search(r'tvg-logo\s*=\s*["\']([^"\']*)["\']', line, re.I)
             logo = match.group(1).strip() if match else ""
+            match = re.search(r'(?:tvg-description|description)\s*=\s*["\']([^"\']*)["\']', line, re.I)
+            description = match.group(1).strip() if match else ""
         elif not line.startswith("#") and (line.startswith("http://") or line.startswith("https://") or line.startswith("rtsp://")):
-            channels.append(Channel(name or line, line, group, logo))
-            name, group, logo = "", "Без категории", ""
+            channels.append(Channel(name or line, line, group, logo, description))
+            name, group, logo, description = "", "Без категории", "", ""
     return channels
 
 
@@ -139,6 +142,10 @@ class IdcTvPley(Gtk.Application):
             self._system_interface_settings = None
         self._apply_system_theme()
 
+        self.sidebar_toggle_button = Gtk.Button(label="☰")
+        self.sidebar_toggle_button.set_tooltip_text(_("Скрыть или показать боковое меню"))
+        self.sidebar_toggle_button.connect("clicked", self.toggle_sidebar)
+        header.pack_start(self.sidebar_toggle_button)
         import_button = Gtk.Button(label=_("＋ Плейлист"))
         import_button.connect("clicked", self.choose_playlist)
         header.pack_start(import_button)
@@ -148,6 +155,7 @@ class IdcTvPley(Gtk.Application):
         main = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         outer.append(main)
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.sidebar = sidebar
         # Keep navigation as a compact fixed-width column; otherwise some GTK themes
         # let the sidebar consume a third of the window.
         sidebar.set_size_request(190, -1)
@@ -245,6 +253,40 @@ class IdcTvPley(Gtk.Application):
         self.video_placeholder.set_can_target(False)
         self.video_area.add_overlay(self.video_placeholder)
         right.append(self.video_area)
+
+        # Channel information panel directly above the video surface.
+        self.channel_info = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.channel_info.add_css_class("card")
+        self.channel_info.set_margin_bottom(2)
+        self.channel_info.set_margin_top(2)
+        self.channel_info.set_margin_start(4)
+        self.channel_info.set_margin_end(4)
+        self.channel_info_logo = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
+        self.channel_info_logo.set_pixel_size(64)
+        self.channel_info_logo.set_size_request(96, 72)
+        self.channel_info_logo.set_valign(Gtk.Align.CENTER)
+        self.channel_info.append(self.channel_info_logo)
+        channel_info_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        channel_info_text.set_hexpand(True)
+        self.channel_info_title = Gtk.Label(label=_("Канал не выбран"))
+        self.channel_info_title.add_css_class("title-2")
+        self.channel_info_title.set_halign(Gtk.Align.START)
+        self.channel_info_title.set_wrap(True)
+        self.channel_info_title.set_xalign(0)
+        self.channel_info_description = Gtk.Label(label=_("Выберите канал, чтобы увидеть информацию."))
+        self.channel_info_description.set_halign(Gtk.Align.START)
+        self.channel_info_description.set_wrap(True)
+        self.channel_info_description.set_xalign(0)
+        self.channel_info_group = Gtk.Label(label="")
+        self.channel_info_group.add_css_class("dim-label")
+        self.channel_info_group.set_halign(Gtk.Align.START)
+        self.channel_info_group.set_xalign(0)
+        channel_info_text.append(self.channel_info_title)
+        channel_info_text.append(self.channel_info_description)
+        channel_info_text.append(self.channel_info_group)
+        self.channel_info.append(channel_info_text)
+        right.append(self.channel_info)
+
         scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
         scroll.connect("scroll", self._video_scroll)
         self.video_picture.add_controller(scroll)
@@ -287,6 +329,7 @@ class IdcTvPley(Gtk.Application):
         # Add controls to the box, then move them to the first position above video.
         right.append(controls)
         right.reorder_child_after(controls, None)
+        right.reorder_child_after(self.channel_info, controls)
 
         self.sound_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.sound_panel.add_css_class("sidebar")
@@ -355,6 +398,13 @@ class IdcTvPley(Gtk.Application):
         # Discover DLNA renderers automatically after the main window is shown.
         # This restores the saved TV selection without requiring the Sound/DLNA panel to be opened.
         GLib.idle_add(self.scan_dlna, None)
+
+    def toggle_sidebar(self, _button=None):
+        visible = not self.sidebar.get_visible()
+        self.sidebar.set_visible(visible)
+        self.sidebar_toggle_button.set_tooltip_text(
+            _("Скрыть боковое меню") if visible else _("Показать боковое меню")
+        )
 
     def _apply_system_theme(self):
         settings = getattr(self, "_gtk_settings", None)
@@ -675,8 +725,8 @@ class IdcTvPley(Gtk.Application):
                 row_box.set_margin_start(9)
                 row_box.set_margin_end(9)
                 logo_image = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
-                logo_image.set_pixel_size(32)
-                logo_image.set_size_request(40, 36)
+                logo_image.set_pixel_size(64)
+                logo_image.set_size_request(80, 72)
                 logo_image.set_valign(Gtk.Align.CENTER)
                 labels_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
                 labels_box.set_hexpand(True)
@@ -731,6 +781,15 @@ class IdcTvPley(Gtk.Application):
         self._save_state()
         self.populate_channels()
         return True
+
+    def _update_channel_info(self, channel):
+        self.channel_info_title.set_text(channel.name)
+        description = getattr(channel, "description", "") or _("Описание канала не указано в плейлисте.")
+        self.channel_info_description.set_text(description)
+        self.channel_info_group.set_text(_("Группа: ") + (channel.group or _("Без категории")))
+        self.channel_info_logo.set_from_icon_name("video-x-generic-symbolic")
+        self.channel_info_logo.set_pixel_size(64)
+        self._load_channel_logo(channel, self.channel_info_logo)
 
     def _load_channel_logo(self, channel, image):
         """Load tvg-logo asynchronously and cache it locally, so the channel list stays responsive."""
@@ -922,6 +981,7 @@ class IdcTvPley(Gtk.Application):
             return
         self.current_channel = channel
         self._remember_recent(channel)
+        self._update_channel_info(channel)
         self.stop_player()
         self.video_title.set_text(channel.name)
         self.video_hint.set_text("Подключение к потоку…")
