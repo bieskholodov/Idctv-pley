@@ -124,7 +124,8 @@ class IdcTvPley(Gtk.Application):
         header.set_title_widget(Gtk.Label(label="IDC TV Player"))
         self.window.set_titlebar(header)
 
-        # Use the standard Debian GNOME theme; keep the symmetrical widget layout below.
+        # Follow the active desktop GTK theme (light/dark and accent colors).
+        # Do not install a custom CSS provider or force gtk-application-prefer-dark-theme.
 
         import_button = Gtk.Button(label=_("＋ Плейлист"))
         import_button.connect("clicked", self.choose_playlist)
@@ -187,7 +188,6 @@ class IdcTvPley(Gtk.Application):
         channel_scroll = Gtk.ScrolledWindow()
         channel_scroll.set_min_content_width(220)
         self.channel_list = Gtk.ListBox()
-        self.channel_list.add_css_class("channel-list")
         self.channel_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.channel_list.connect("row-activated", self._row_activated)
         channel_scroll.set_child(self.channel_list)
@@ -200,7 +200,6 @@ class IdcTvPley(Gtk.Application):
         right.set_size_request(320, 240)
         split.set_end_child(right)
         self.video_area = Gtk.Overlay()
-        self.video_area.add_css_class("video-frame")
         self.video_area.set_hexpand(True)
         self.video_area.set_vexpand(True)
         self.video_area.set_size_request(320, 220)
@@ -236,7 +235,6 @@ class IdcTvPley(Gtk.Application):
         self.video_picture.add_controller(video_click)
 
         controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        controls.add_css_class("player-controls")
         controls.set_homogeneous(True)
         previous = Gtk.Button(label=_("⏮ Предыдущий"))
         previous.set_tooltip_text(_("Переключить на предыдущий канал"))
