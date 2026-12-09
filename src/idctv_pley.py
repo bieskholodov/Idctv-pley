@@ -16,7 +16,7 @@ from urllib.parse import urljoin
 from xml.sax.saxutils import escape
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse
 
 import gi
 
@@ -470,7 +470,10 @@ class IdcTvPley(Gtk.Application):
         self.video_add_button.set_visible(is_videos)
         self.video_refresh_button.set_visible(is_videos)
         self.search.set_placeholder_text(_("Поиск видео…") if is_videos else _("Поиск каналов…"))
-        self.populate_channels()
+        if is_videos:
+            self.refresh_video_library()
+        else:
+            self.populate_channels()
         labels = {"all": "Каналов", "favorites": "Каналов в избранном", "recent": "Недавно просмотрено", "videos": "Видео в библиотеке"}
         self.status.set_text(f"{labels[self.view_mode]}: {len(self.visible_channels)}")
 
