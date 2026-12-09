@@ -4,7 +4,7 @@ GTK 4 IPTV player for Debian with M3U playlist support, GStreamer playback, DLNA
 
 ## Recovered source
 
-This repository was reconstructed after the original GitHub repository was deleted. The application and DLNA volume helper were recovered from the installed Debian package 0.3.1. The original Git history and source-only files could not be restored, so this is a recovery baseline.
+This repository was reconstructed after the original GitHub repository was deleted. The application and DLNA volume helper were recovered from the installed Debian package 0.3.2. The original Git history and source-only files could not be restored, so this is a recovery baseline.
 
 ## Build a Debian package locally
 
@@ -16,12 +16,12 @@ sudo apt-get install -y dpkg-dev
 ./packaging/build-deb.sh
 ```
 
-The package will be created in `dist/idctv-pley_0.3.1_all.deb`.
+The package will be created in `dist/idctv-pley_0.3.2_all.deb`.
 
 ## Install
 
 ```bash
-sudo apt install ./dist/idctv-pley_0.3.1_all.deb
+sudo apt install ./dist/idctv-pley_0.3.2_all.deb
 ```
 
 Runtime dependencies are declared in `packaging/debian/control`.
