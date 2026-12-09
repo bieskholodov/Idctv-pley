@@ -128,12 +128,12 @@ class IdcTvPley(Gtk.Application):
         # Debian 13 setups. Mirror GNOME's preference and watch for live changes.
         self._system_interface_settings = None
         self._gtk_settings = Gtk.Settings.get_default()
-        self._apply_system_theme()
         try:
             self._system_interface_settings = Gio.Settings.new("org.gnome.desktop.interface")
             self._system_interface_settings.connect("changed::color-scheme", self._on_system_color_scheme_changed)
         except (GLib.Error, TypeError):
             self._system_interface_settings = None
+        self._apply_system_theme()
 
         import_button = Gtk.Button(label=_("＋ Плейлист"))
         import_button.connect("clicked", self.choose_playlist)
