@@ -1625,11 +1625,35 @@ class IdcTvPley(Gtk.Application):
             return
         selected = dropdown.get_selected()
         try:
-            # Dropdown index 0 means subtitles disabled; text tracks are
-            # exposed by playbin starting at index 0 after that entry.
-            self.player_pipeline.set_property("current-text", selected - 1)
-        except (TypeError, AttributeError):
+            if selected == 0 or selected == Gtk.INVALID_LIST_POSITION:
+                # playbin uses -1 to disable the selected text stream.
+                self.player_pipeline.set_property("current-text", -1)
+                self.player_pipeline.set_property("text-overlay", False)
+            else:
+                self.player_pipeline.set_property("text-overlay", True)
+                self.player_pipeline.set_property("current-text", selected - 1)
+        except (TypeError, AttributeError, ValueError):
             pass
+
+    def _subtitle_track_label(self, pipeline, index):
+        label = _("Субтитры: дорожка %d") % (index + 1)
+        try:
+            tags = pipeline.emit("get-text-tags", index)
+            if tags:
+                language = None
+                for tag_name in (Gst.TAG_LANGUAGE_NAME, Gst.TAG_LANGUAGE_CODE):
+                    try:
+                        ok, value = tags.get_string(tag_name)
+                        if ok and value:
+                            language = value
+                            break
+                    except (TypeError, AttributeError):
+                        continue
+                if language:
+                    label = _("Субтитры: %s — дорожка %d") % (language, index + 1)
+        except (TypeError, AttributeError, GLib.Error):
+            pass
+        return label
 
     def _refresh_track_controls(self):
         pipeline = self.player_pipeline
@@ -1643,11 +1667,24 @@ class IdcTvPley(Gtk.Application):
         if audio_count != self._audio_track_count or text_count != self._subtitle_track_count:
             self._audio_track_count = audio_count
             self._subtitle_track_count = text_count
-            audio_labels = [_("Аудио: дорожка %d") % (i + 1) for i in range(audio_count)]
+            audio_labels = []
+            for i in range(audio_count):
+                label = _("Аудио: дорожка %d") % (i + 1)
+                try:
+                    tags = pipeline.emit("get-audio-tags", i)
+                    if tags:
+                        for tag_name in (Gst.TAG_LANGUAGE_NAME, Gst.TAG_LANGUAGE_CODE):
+                            ok, value = tags.get_string(tag_name)
+                            if ok and value:
+                                label = _("Аудио: %s — дорожка %d") % (value, i + 1)
+                                break
+                except (TypeError, AttributeError, GLib.Error):
+                    pass
+                audio_labels.append(label)
             if not audio_labels:
                 audio_labels = [_("Аудио: нет дорожек")]
             subtitle_labels = [_("Субтитры: выкл.")]
-            subtitle_labels.extend([_("Субтитры: дорожка %d") % (i + 1) for i in range(text_count)])
+            subtitle_labels.extend([self._subtitle_track_label(pipeline, i) for i in range(text_count)])
             self._updating_track_controls = True
             audio_model = self.audio_track_dropdown.get_model()
             audio_model.splice(0, audio_model.get_n_items(), audio_labels)
