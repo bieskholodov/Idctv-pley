@@ -422,6 +422,12 @@ class IdcTvPley(Gtk.Application):
         self.visible_channels = []
         self.playlist_source = ""
         self.playlist_title = ""
+
+        # Сортировка и раскрытие групп относятся к удаляемому плейлисту.
+        # Не переносим их на следующий плейлист.
+        self.group_order = []
+        self._group_expanded = {}
+
         self.favorites.difference_update(removed_urls)
         self.recent = [url for url in self.recent if url not in removed_urls]
         self.recent_channels = [
