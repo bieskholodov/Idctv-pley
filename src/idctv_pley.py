@@ -175,6 +175,10 @@ class IdcTvPley(Gtk.Application):
         sidebar.append(self.playlist_label)
         self.delete_playlist_button = Gtk.Button(label=_("Удалить плейлист"))
         self.delete_playlist_button.set_halign(Gtk.Align.FILL)
+        self.delete_playlist_button.set_size_request(-1, 28)
+        self.delete_playlist_button.add_css_class("destructive-action")
+        self.delete_playlist_button.add_css_class("caption")
+        self.delete_playlist_button.set_tooltip_text(_("Удалить текущий плейлист и его кеш"))
         self.delete_playlist_button.connect("clicked", self.confirm_delete_playlist)
         sidebar.append(self.delete_playlist_button)
 
@@ -409,6 +413,7 @@ class IdcTvPley(Gtk.Application):
         dialog.destroy()
         if response != Gtk.ResponseType.ACCEPT:
             return
+
         removed_urls = {channel.url for channel in self.channels}
         self.stop_player()
         self.current_channel = None
@@ -418,7 +423,10 @@ class IdcTvPley(Gtk.Application):
         self.playlist_title = ""
         self.favorites.difference_update(removed_urls)
         self.recent = [url for url in self.recent if url not in removed_urls]
-        self.recent_channels = [item for item in self.recent_channels if item.get("url") not in removed_urls]
+        self.recent_channels = [
+            item for item in self.recent_channels if item.get("url") not in removed_urls
+        ]
+
         self.playlist_label.set_text(_("Плейлист не загружен"))
         if hasattr(self, "video_title"):
             self.video_title.set_text(_("Нет выбранного канала"))
@@ -428,15 +436,17 @@ class IdcTvPley(Gtk.Application):
             self.video_placeholder.set_visible(True)
         if hasattr(self, "video_picture"):
             self.video_picture.set_paintable(None)
+
+        # Сначала сохраняем пустое состояние: даже если кеш нельзя удалить,
+        # приложение не должно автоматически восстановить удалённый плейлист.
+        self.populate_channels()
+        self._save_state()
         try:
             self.playlist_cache_path.unlink(missing_ok=True)
         except OSError as exc:
-            self.status.set_text(_("Не удалось удалить кеш плейлиста: ") + str(exc))
+            self.status.set_text(_("Плейлист удалён, но не удалось удалить кеш: ") + str(exc))
             return
-        self.populate_channels()
-        self._save_state()
         self.status.set_text(_("Плейлист удалён."))
-
     def choose_playlist(self, _button):
         dialog = Gtk.FileChooserNative.new(_("Открыть IPTV-плейлист"), self.window, Gtk.FileChooserAction.OPEN, _("Открыть"), _("Отмена"))
         file_filter = Gtk.FileFilter()
