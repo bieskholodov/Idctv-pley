@@ -1631,15 +1631,18 @@ class IdcTvPley(Gtk.Application):
             # Disable subtitle rendering via playbin's TEXT flag instead.
             flags = self.player_pipeline.get_property("flags")
             if selected == 0:
+                # Deselect the current text stream and disable text rendering.
+                self.player_pipeline.set_property("current-text", -1)
                 self.player_pipeline.set_property(
                     "flags", flags & ~Gst.PlayFlags.TEXT
                 )
             else:
-                self.player_pipeline.set_property(
-                    "current-text", selected - 1
-                )
+                # Select the requested stream and enable text rendering.
                 self.player_pipeline.set_property(
                     "flags", flags | Gst.PlayFlags.TEXT
+                )
+                self.player_pipeline.set_property(
+                    "current-text", selected - 1
                 )
         except (TypeError, AttributeError, ValueError, GLib.Error) as exc:
             self.status.set_text(_("Не удалось изменить дорожку субтитров: %s") % exc)
