@@ -493,7 +493,7 @@ class IdcTvPley(Gtk.Application):
             self.radar_window.present()
             return
 
-        window = Gtk.Window(application=self, title="Radar — подключение")
+        window = Gtk.Window(application=self, title="Radarr — подключение")
         self.radar_window = window
         window.set_default_size(520, 600)
         window.set_resizable(False)
@@ -607,23 +607,6 @@ class IdcTvPley(Gtk.Application):
         if self.radar_window and self.radar_status:
             self.radar_status.set_text(message)
         return GLib.SOURCE_REMOVE
-
-    def _radar_auth_not_configured(self, _button, action):
-        self.radar_server_address = self.radar_address_entry.get_text().strip()
-        self.radar_username = self.radar_username_entry.get_text().strip()
-        self._save_state()
-        message = _("Сначала укажи и проверь адрес сервера Radar.") if not self.radar_server_address else _(
-            "Окно и сохранение настроек готовы, но реальный %(action)s ещё не подключён: нужен формат API локального сервера Radar."
-        ) % {"action": _("вход") if action == "login" else _("регистрация")}
-        dialog = Gtk.MessageDialog(
-            transient_for=self.radar_window,
-            modal=True,
-            message_type=Gtk.MessageType.INFO,
-            buttons=Gtk.ButtonsType.OK,
-            text=message,
-        )
-        dialog.connect("response", lambda d, _r: d.destroy())
-        dialog.present()
 
     def toggle_sidebar(self, _button=None):
         visible = not self.sidebar.get_visible()
