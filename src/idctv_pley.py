@@ -337,6 +337,7 @@ class IdcTvPley(Gtk.Application):
         # Use a compact two-row grid so long button labels cannot force the
         # video pane wider than the available window.
         controls = Gtk.Grid()
+        self.player_controls = controls
         controls.set_column_spacing(8)
         controls.set_row_spacing(8)
         controls.set_column_homogeneous(True)
@@ -1388,6 +1389,12 @@ class IdcTvPley(Gtk.Application):
         fullscreen_window.destroy()
         if self.fullscreen_parent and self.video_area.get_parent() is None:
             self.fullscreen_parent.append(self.video_area)
+            # append() places the video at the end of the vertical layout.
+            # Restore the intended order after every fullscreen exit.
+            self.fullscreen_parent.reorder_child_after(self.channel_info, None)
+            self.fullscreen_parent.reorder_child_after(self.video_area, self.channel_info)
+            self.fullscreen_parent.reorder_child_after(self.player_controls, self.video_area)
+            self.fullscreen_parent.reorder_child_after(self.seek_row, self.player_controls)
         if self.window:
             self.window.present()
 
