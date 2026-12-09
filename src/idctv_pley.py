@@ -92,6 +92,9 @@ class IdcTvPley(Gtk.Application):
         self.video_sink = None
         self.player_bus = None
         self.player_paused = False
+        self._updating_seek = False
+        self._seek_dragging = False
+        self.video_positions = {}
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/idctv-pley-{os.getuid()}"
         os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
         self.volume_event_socket = os.path.join(runtime_dir, "idctv-pley-volume.sock")
@@ -353,10 +356,24 @@ class IdcTvPley(Gtk.Application):
         fullscreen.set_tooltip_text("Двойной щелчок по видео также включает и выключает полный экран")
         fullscreen.connect("clicked", lambda _b: self.toggle_fullscreen())
         controls.attach(fullscreen, 2, 1, 1, 1)
-        # Add controls to the box, then move them to the first position above video.
+        self.seek_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.seek_current_label = Gtk.Label(label="00:00")
+        self.seek_current_label.set_width_chars(6)
+        self.seek_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        self.seek_scale.set_draw_value(False)
+        self.seek_scale.set_hexpand(True)
+        self.seek_scale.set_sensitive(False)
+        self.seek_scale.connect("value-changed", self._seek_value_changed)
+        self.seek_duration_label = Gtk.Label(label="--:--")
+        self.seek_duration_label.set_width_chars(6)
+        self.seek_row.append(self.seek_current_label)
+        self.seek_row.append(self.seek_scale)
+        self.seek_row.append(self.seek_duration_label)
         right.append(controls)
+        right.append(self.seek_row)
         right.reorder_child_after(controls, None)
-        right.reorder_child_after(self.channel_info, controls)
+        right.reorder_child_after(self.seek_row, controls)
+        right.reorder_child_after(self.channel_info, self.seek_row)
 
         self.sound_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.sound_panel.add_css_class("sidebar")
@@ -1179,13 +1196,76 @@ class IdcTvPley(Gtk.Application):
                 self.video_picture.set_paintable(paintable)
             self.video_placeholder.set_visible(False)
             self.player_paused = False
-            self.video_hint.set_text("Встроенное воспроизведение GStreamer. Колесо мыши меняет громкость ноутбука и ТВ.")
+            self.seek_scale.set_sensitive(False)
+            self._updating_seek = True
+            self.seek_scale.set_range(0, 100)
+            self.seek_scale.set_value(0)
+            self._updating_seek = False
+            self.seek_current_label.set_text("00:00")
+            self.seek_duration_label.set_text("--:--")
+            GLib.timeout_add(500, self._update_playback_position)
+            if channel.url.startswith("file://"):
+                resume = self.video_positions.get(channel.url, 0)
+                if resume > 5:
+                    GLib.timeout_add(1200, self._resume_video_position, resume)
+            self.video_hint.set_text("Встроенное воспроизведение GStreamer. Используйте ползунок для перемотки.")
             self.status.set_text(f"Подключение: {channel.name}")
         except Exception as exc:
             self.stop_player()
             self.video_title.set_text(channel.name)
             self.video_hint.set_text(str(exc))
             self.status.set_text(f"Не удалось запустить поток: {exc}")
+
+    def _seek_value_changed(self, scale):
+        if self._updating_seek or not self.player_pipeline:
+            return
+        try:
+            self.player_pipeline.seek_simple(
+                Gst.Format.TIME,
+                Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT,
+                int(scale.get_value() * Gst.SECOND),
+            )
+        except Exception:
+            pass
+
+    @staticmethod
+    def _format_time(seconds):
+        if seconds is None or seconds < 0:
+            return "--:--"
+        seconds = int(seconds)
+        hours, remainder = divmod(seconds, 3600)
+        minutes, secs = divmod(remainder, 60)
+        return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
+
+    def _update_playback_position(self):
+        pipeline = self.player_pipeline
+        if not pipeline:
+            return GLib.SOURCE_CONTINUE
+        try:
+            ok_duration, duration = pipeline.query_duration(Gst.Format.TIME)
+            ok_position, position = pipeline.query_position(Gst.Format.TIME)
+            if ok_duration and duration > 0:
+                self._updating_seek = True
+                self.seek_scale.set_range(0, duration / Gst.SECOND)
+                if ok_position and position >= 0:
+                    self.seek_scale.set_value(position / Gst.SECOND)
+                self._updating_seek = False
+                self.seek_scale.set_sensitive(True)
+                self.seek_current_label.set_text(self._format_time(position / Gst.SECOND if ok_position else 0))
+                self.seek_duration_label.set_text(self._format_time(duration / Gst.SECOND))
+                if self.current_channel and self.current_channel.url.startswith("file://") and ok_position:
+                    self.video_positions[self.current_channel.url] = int(position / Gst.SECOND)
+        except Exception:
+            self._updating_seek = False
+        return GLib.SOURCE_CONTINUE
+
+    def _resume_video_position(self, seconds):
+        if self.player_pipeline and self.current_channel and self.current_channel.url.startswith("file://"):
+            try:
+                self.player_pipeline.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, int(seconds * Gst.SECOND))
+            except Exception:
+                pass
+        return GLib.SOURCE_REMOVE
 
     def _on_player_message(self, bus, message):
         if message.type == Gst.MessageType.ERROR:
@@ -1233,6 +1313,14 @@ class IdcTvPley(Gtk.Application):
     def stop_player(self):
         pipeline = self.player_pipeline
         bus = self.player_bus
+        if pipeline and self.current_channel and self.current_channel.url.startswith("file://"):
+            try:
+                ok, position = pipeline.query_position(Gst.Format.TIME)
+                if ok and position > 0:
+                    self.video_positions[self.current_channel.url] = int(position / Gst.SECOND)
+                    self._save_state()
+            except Exception:
+                pass
         self.player_pipeline = None
         self.player_bus = None
         self.video_sink = None
@@ -1251,6 +1339,14 @@ class IdcTvPley(Gtk.Application):
             self.video_picture.set_paintable(None)
         if hasattr(self, "video_placeholder"):
             self.video_placeholder.set_visible(True)
+        if hasattr(self, "seek_scale"):
+            self.seek_scale.set_sensitive(False)
+            self._updating_seek = True
+            self.seek_scale.set_range(0, 100)
+            self.seek_scale.set_value(0)
+            self._updating_seek = False
+            self.seek_current_label.set_text("00:00")
+            self.seek_duration_label.set_text("--:--")
 
     def toggle_favorite(self, _button):
         row = self.channel_list.get_selected_row()
@@ -1286,6 +1382,7 @@ class IdcTvPley(Gtk.Application):
             self.sidebar_visible = bool(state.get("sidebar_visible", True))
             self.video_folders = [os.path.abspath(path) for path in state.get("video_folders", []) if isinstance(path, str)]
             self.video_recent = [item for item in state.get("video_recent", []) if isinstance(item, dict) and item.get("url")][:100]
+            self.video_positions = {str(k): max(0, int(v)) for k, v in state.get("video_positions", {}).items() if isinstance(k, str) and isinstance(v, (int, float))}
         except (OSError, ValueError, TypeError):
             self.favorites = set()
             self.recent = []
@@ -1301,6 +1398,7 @@ class IdcTvPley(Gtk.Application):
             self.sidebar_visible = True
             self.video_folders = []
             self.video_recent = []
+            self.video_positions = {}
 
     def _save_state(self):
         try:
@@ -1321,6 +1419,7 @@ class IdcTvPley(Gtk.Application):
                 "sidebar_visible": getattr(self, "sidebar_visible", True),
                 "video_folders": self.video_folders,
                 "video_recent": self.video_recent[:100],
+                "video_positions": self.video_positions,
             }, ensure_ascii=False, indent=2), encoding="utf-8")
             temporary.replace(self.state_path)
         except OSError as exc:
