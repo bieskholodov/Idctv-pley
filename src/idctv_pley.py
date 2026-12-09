@@ -536,8 +536,8 @@ class IdcTvPley(Gtk.Application):
                     base_data_directory=str(webkit_data_dir),
                     base_cache_directory=str(webkit_cache_dir),
                 )
-                self.radar_web_context = WebKit.WebContext(
-                    website_data_manager=self.radar_website_data_manager
+                self.radar_web_context = WebKit.WebContext.new_with_website_data_manager(
+                    self.radar_website_data_manager
                 )
                 self.radar_web_view = WebKit.WebView.new_with_context(self.radar_web_context)
                 self.radar_web_view.set_hexpand(True)
