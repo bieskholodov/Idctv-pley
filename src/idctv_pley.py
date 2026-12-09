@@ -556,13 +556,24 @@ class IdcTvPley(Gtk.Application):
             header_box.set_margin_bottom(5)
             header_box.set_margin_start(8)
             header_box.set_margin_end(8)
+            # Separate drag handle keeps the group toggle easy to click.
+            drag_handle = Gtk.Label(label="⠿")
+            drag_handle.set_tooltip_text(_("Перетащите группу на другую группу"))
+            drag_handle.set_margin_start(3)
+            drag_handle.set_margin_end(2)
+            header_box.append(drag_handle)
+
             toggle = Gtk.Button()
             toggle.set_has_frame(False)
             toggle.set_hexpand(True)
             toggle.set_halign(Gtk.Align.FILL)
             expanded = self._group_expanded.get(group_name, True) if hasattr(self, "_group_expanded") else True
             arrow = "▾" if expanded else "▸"
-            toggle.set_label(f"{arrow}  {group_name}")
+            toggle_label = Gtk.Label()
+            toggle_label.set_halign(Gtk.Align.START)
+            toggle_label.set_hexpand(True)
+            toggle_label.set_markup(f"<b>{escape(arrow + '  ' + group_name)}</b>")
+            toggle.set_child(toggle_label)
             count = Gtk.Label(label=str(len(channels)))
             count.add_css_class("dim-label")
             header_box.append(toggle)
@@ -572,14 +583,14 @@ class IdcTvPley(Gtk.Application):
             header_row.is_group_header = True
             self.channel_list.append(header_row)
 
-            # Drag a group header onto another header to change its position.
+            # Drag from the dedicated handle and drop directly on another group header.
             drag_source = Gtk.DragSource.new()
             drag_source.set_actions(Gdk.DragAction.MOVE)
             drag_source.connect(
                 "prepare",
                 lambda _source, _x, _y, name=group_name: Gdk.ContentProvider.new_for_value(name),
             )
-            header_row.add_controller(drag_source)
+            drag_handle.add_controller(drag_source)
             drop_target = Gtk.DropTarget.new(str, Gdk.DragAction.MOVE)
             drop_target.connect("drop", self._drop_group_on_header, group_name)
             header_row.add_controller(drop_target)
@@ -626,7 +637,10 @@ class IdcTvPley(Gtk.Application):
                     self._group_expanded = {}
                 now_expanded = not self._group_expanded.get(name, True)
                 self._group_expanded[name] = now_expanded
-                button.set_label(("▾  " if now_expanded else "▸  ") + name)
+                label = button.get_child()
+                if isinstance(label, Gtk.Label):
+                    arrow = "▾  " if now_expanded else "▸  "
+                    label.set_markup(f"<b>{escape(arrow + name)}</b>")
                 for channel_row in rows:
                     channel_row.set_visible(now_expanded)
 
