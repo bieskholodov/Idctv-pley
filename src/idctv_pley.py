@@ -272,6 +272,7 @@ class IdcTvPley(Gtk.Application):
         self.video_area = Gtk.Overlay()
         self.video_area.set_hexpand(True)
         self.video_area.set_vexpand(True)
+        self.video_area.set_valign(Gtk.Align.FILL)
         # Keep the embedded player in a stable 16:9 TV-like surface.
         # CONTAIN prevents the picture from being stretched when the pane resizes.
         self.video_area.set_size_request(240, 135)
@@ -342,6 +343,8 @@ class IdcTvPley(Gtk.Application):
         controls.set_row_spacing(8)
         controls.set_column_homogeneous(True)
         controls.set_hexpand(True)
+        controls.set_vexpand(False)
+        controls.set_valign(Gtk.Align.START)
         self.pause_button = Gtk.Button(label=_("Ⅱ Пауза"))
         self.pause_button.connect("clicked", lambda _b: self.toggle_player_pause())
         controls.attach(self.pause_button, 0, 0, 1, 1)
@@ -380,6 +383,8 @@ class IdcTvPley(Gtk.Application):
         controls.attach(self.audio_track_dropdown, 0, 2, 1, 1)
         controls.attach(self.subtitle_track_dropdown, 1, 2, 2, 1)
         self.seek_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.seek_row.set_vexpand(False)
+        self.seek_row.set_valign(Gtk.Align.START)
         self.seek_current_label = Gtk.Label(label="00:00")
         self.seek_current_label.set_width_chars(6)
         self.seek_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
@@ -1389,14 +1394,32 @@ class IdcTvPley(Gtk.Application):
         fullscreen_window.destroy()
         if self.fullscreen_parent and self.video_area.get_parent() is None:
             self.fullscreen_parent.append(self.video_area)
-            # append() places the video at the end of the vertical layout.
-            # Restore the intended order after every fullscreen exit.
+        if self.window:
+            self.window.present()
+        # Reparenting a vexpand widget between windows can leave GTK4 with stale
+        # vertical allocations for one frame. Restore sibling order and request a
+        # fresh layout only after GTK has processed the fullscreen-window teardown.
+        GLib.idle_add(self._restore_player_layout)
+
+    def _restore_player_layout(self):
+        if not self.fullscreen_parent:
+            return GLib.SOURCE_REMOVE
+        if self.video_area.get_parent() is self.fullscreen_parent:
             self.fullscreen_parent.reorder_child_after(self.channel_info, None)
             self.fullscreen_parent.reorder_child_after(self.video_area, self.channel_info)
             self.fullscreen_parent.reorder_child_after(self.player_controls, self.video_area)
             self.fullscreen_parent.reorder_child_after(self.seek_row, self.player_controls)
-        if self.window:
-            self.window.present()
+            self.video_area.set_vexpand(True)
+            self.video_area.set_valign(Gtk.Align.FILL)
+            self.player_controls.set_vexpand(False)
+            self.player_controls.set_valign(Gtk.Align.START)
+            self.seek_row.set_vexpand(False)
+            self.seek_row.set_valign(Gtk.Align.START)
+            self.fullscreen_parent.queue_resize()
+            if self.window:
+                self.window.queue_resize()
+                self.window.present()
+        return GLib.SOURCE_REMOVE
 
     def play_selected(self, _button=None):
         row = self.channel_list.get_selected_row()
