@@ -235,6 +235,7 @@ class IdcTvPley(Gtk.Application):
         content.append(self.status)
 
         split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.split = split
         split.set_wide_handle(True)
         split.set_vexpand(True)
         split.set_hexpand(True)
@@ -1503,6 +1504,13 @@ class IdcTvPley(Gtk.Application):
                 pass
         if hasattr(self, "video_picture"):
             self.video_picture.set_paintable(None)
+            fanart = getattr(self.current_channel, "fanart_path", "") if self.current_channel else ""
+            if fanart and os.path.isfile(fanart):
+                try:
+                    self.video_picture.set_filename(fanart)
+                    self.video_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+                except Exception:
+                    pass
         if hasattr(self, "video_placeholder"):
             self.video_placeholder.set_visible(True)
         if hasattr(self, "seek_scale"):
