@@ -1320,7 +1320,7 @@ class IdcTvPley(Gtk.Application):
     def _update_playback_position(self):
         pipeline = self.player_pipeline
         if not pipeline:
-            return GLib.SOURCE_CONTINUE
+            return GLib.SOURCE_REMOVE
         try:
             ok_duration, duration = pipeline.query_duration(Gst.Format.TIME)
             ok_position, position = pipeline.query_position(Gst.Format.TIME)
