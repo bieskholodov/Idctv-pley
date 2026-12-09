@@ -7,7 +7,7 @@ The application is designed for desktop use, with a channel list, grouped playli
 ## Features
 
 - **M3U/M3U8 playlists** — load a playlist and browse its channels.
-- **Local video library** — add one or more folders, recursively scan common video formats, search by filename/folder, and play local files in the embedded player. Video cover thumbnails are generated from frames and cached locally; folder choices and recently played video order are saved between launches.
+- **Local video library** — add one or more folders, recursively scan common video formats, search by filename/folder, and play local files in the embedded 16:9 TV-style player, which keeps the video proportional when the window is resized. Poster images such as `poster.jpg`, `folder.jpg`, `cover.jpg`, or a movie-named image are detected automatically. `fanart.jpg`/`backdrop.jpg` is shown behind the idle player, and matching `.nfo`/`.xml` sidecars can supply title, genre, description, and runtime. Generated thumbnails are cached when no poster is found; folder choices and recently played video order are saved between launches.
 - **Video playback controls** — pause/resume, seek through files with a timeline and elapsed/total time, and resume local videos from the saved position.
 - **Channel groups** — channels are organized by playlist groups; groups can be collapsed and expanded.
 - **Search and favorites** — find channels and keep favorites easy to access.
@@ -42,13 +42,13 @@ sudo apt-get install -y dpkg-dev
 The package is created at:
 
 ```text
-dist/idctv-pley_0.3.4_all.deb
+dist/idctv-pley_0.3.5_all.deb
 ```
 
 ## Install
 
 ```bash
-sudo apt install ./dist/idctv-pley_0.3.4_all.deb
+sudo apt install ./dist/idctv-pley_0.3.5_all.deb
 ```
 
 Runtime dependencies are declared in `packaging/debian/control`.
