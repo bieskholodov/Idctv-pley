@@ -287,6 +287,12 @@ class IdcTvPley(Gtk.Application):
         self.channel_info.append(channel_info_text)
         right.append(self.channel_info)
 
+        # Restore the saved sidebar visibility after widgets have been created.
+        self.sidebar.set_visible(getattr(self, "sidebar_visible", True))
+        self.sidebar_toggle_button.set_tooltip_text(
+            _("Скрыть боковое меню") if self.sidebar.get_visible() else _("Показать боковое меню")
+        )
+
         scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
         scroll.connect("scroll", self._video_scroll)
         self.video_picture.add_controller(scroll)
@@ -402,9 +408,11 @@ class IdcTvPley(Gtk.Application):
     def toggle_sidebar(self, _button=None):
         visible = not self.sidebar.get_visible()
         self.sidebar.set_visible(visible)
+        self.sidebar_visible = visible
         self.sidebar_toggle_button.set_tooltip_text(
             _("Скрыть боковое меню") if visible else _("Показать боковое меню")
         )
+        self._save_state()
 
     def _apply_system_theme(self):
         settings = getattr(self, "_gtk_settings", None)
@@ -1110,6 +1118,7 @@ class IdcTvPley(Gtk.Application):
             self.group_order = [str(name) for name in state.get("group_order", []) if isinstance(name, str)]
             saved_expanded = state.get("group_expanded", {})
             self._group_expanded = {str(name): bool(value) for name, value in saved_expanded.items()} if isinstance(saved_expanded, dict) else {}
+            self.sidebar_visible = bool(state.get("sidebar_visible", True))
         except (OSError, ValueError, TypeError):
             self.favorites = set()
             self.recent = []
@@ -1122,6 +1131,7 @@ class IdcTvPley(Gtk.Application):
             self.sync_volume = True
             self.group_order = []
             self._group_expanded = {}
+            self.sidebar_visible = True
 
     def _save_state(self):
         try:
@@ -1139,6 +1149,7 @@ class IdcTvPley(Gtk.Application):
                 "sync_volume": self.sync_volume,
                 "group_order": self.group_order,
                 "group_expanded": self._group_expanded,
+                "sidebar_visible": getattr(self, "sidebar_visible", True),
             }, ensure_ascii=False, indent=2), encoding="utf-8")
             temporary.replace(self.state_path)
         except OSError as exc:
