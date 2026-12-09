@@ -1,0 +1,1251 @@
+#!/usr/bin/env python3
+"""IDC TV Player: IPTV M3U player prototype and DLNA/audio controls."""
+
+import gettext
+import hashlib
+import json
+import os
+import re
+import socket
+import subprocess
+import threading
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from urllib.parse import urljoin
+from xml.sax.saxutils import escape
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlparse
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gst", "1.0")
+from gi.repository import Gtk, GLib, Gst
+
+Gst.init(None)
+
+APP_ID = "com.bieskholodov.IdctvPley"
+gettext.bindtextdomain("idctv-pley", "/usr/share/locale")
+gettext.textdomain("idctv-pley")
+_ = gettext.gettext
+AVTRANSPORT = "urn:schemas-upnp-org:service:AVTransport:1"
+RENDERING_CONTROL = "urn:schemas-upnp-org:service:RenderingControl:1"
+SSDP_REQUEST = (
+    "M-SEARCH * HTTP/1.1\r\n"
+    "HOST: 239.255.255.250:1900\r\n"
+    'MAN: "ssdp:discover"\r\n'
+    "MX: 2\r\n"
+    "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
+)
+
+
+@dataclass
+class Channel:
+    name: str
+    url: str
+    group: str = "Без категории"
+    logo: str = ""
+
+
+def run_command(args, timeout=3):
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+        return result.stdout.strip(), result.returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return "", 127
+
+
+def parse_m3u(text):
+    channels = []
+    name, group, logo = "", "Без категории", ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#EXTINF"):
+            name = line.rsplit(",", 1)[-1].strip() or "Канал без названия"
+            match = re.search(r'group-title\s*=\s*["\']([^"\']*)["\']', line, re.I)
+            group = match.group(1).strip() if match else "Без категории"
+            match = re.search(r'tvg-logo\s*=\s*["\']([^"\']*)["\']', line, re.I)
+            logo = match.group(1).strip() if match else ""
+        elif not line.startswith("#") and (line.startswith("http://") or line.startswith("https://") or line.startswith("rtsp://")):
+            channels.append(Channel(name or line, line, group, logo))
+            name, group, logo = "", "Без категории", ""
+    return channels
+
+
+class IdcTvPley(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID)
+        self.channels = []
+        self.visible_channels = []
+        self.current_channel = None
+        self.player_pipeline = None
+        self.video_sink = None
+        self.player_bus = None
+        self.player_paused = False
+        runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/idctv-pley-{os.getuid()}"
+        os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
+        self.volume_event_socket = os.path.join(runtime_dir, "idctv-pley-volume.sock")
+        self.volume_event_thread = None
+        self.devices = []
+        self.selected_renderer = None
+        self._dlna_scan_in_progress = False
+        self.sync_volume = True
+        self.favorites = set()
+        self.recent = []
+        self.recent_channels = []
+        self.view_mode = "all"
+        self.state_path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "idctv-pley" / "state.json"
+        self.playlist_cache_path = self.state_path.parent / "last-playlist.m3u"
+        self.playlist_source = ""
+        self.playlist_title = ""
+        self.saved_renderer_location = ""
+        self.saved_renderer_udn = ""
+        self.saved_renderer_name = ""
+        self._load_state()
+        self.window = None
+
+    def do_activate(self):
+        if self.window:
+            self.window.present()
+            return
+        self.window = Gtk.ApplicationWindow(application=self, title="IDC TV Player")
+        self.window.set_default_size(1100, 720)
+        self.window.set_resizable(True)
+        self.window.connect("close-request", self._main_close_requested)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.window.set_child(outer)
+        header = Gtk.HeaderBar()
+        header.set_show_title_buttons(True)
+        header.set_title_widget(Gtk.Label(label="IDC TV Player"))
+        self.window.set_titlebar(header)
+
+        # Dark modern theme inspired by the selected mockup; GTK-native and non-invasive.
+        theme_css = Gtk.CssProvider()
+        theme_css.load_from_data(b"""
+            window, window.background { background-color: #0b1220; color: #e7edf8; }
+            headerbar { background-color: #111a29; color: #f1f5fc; border-bottom: 1px solid #263449; box-shadow: none; }
+            headerbar label { color: #f1f5fc; font-weight: 600; }
+            box.sidebar { background-color: #111a29; border-right: 1px solid #263449; }
+            label { color: #e7edf8; }
+            label.dim-label { color: #91a2bb; }
+            button { color: #e8eef9; background-image: none; background-color: #1b293c; border: 1px solid #2c3d55; border-radius: 9px; padding: 7px 11px; }
+            button:hover { background-color: #263850; border-color: #3c5677; }
+            button:active, button:checked { background-color: #1769d2; color: #ffffff; }
+            button.suggested-action { background-color: #1675f5; color: #ffffff; border-color: #2f86ff; }
+            entry, searchentry { color: #e8eef9; background-color: #172337; border: 1px solid #2a3b53; border-radius: 10px; caret-color: #64a7ff; }
+            entry:focus, searchentry:focus { border-color: #3488ff; }
+            list, listview, listbox { color: #e7edf8; background-color: #101a29; }
+            listbox row { background-color: transparent; border-radius: 8px; margin: 2px 4px; }
+            listbox row:hover { background-color: #1b2a3e; }
+            listbox row:selected { background-color: #164e9c; color: #ffffff; }
+            scrolledwindow { background-color: #101a29; border: 1px solid #26364b; border-radius: 11px; }
+            .channel-list { background-color: #101a29; }
+            .video-frame { background-color: #05080e; border: 1px solid #26364b; border-radius: 12px; }
+            .player-controls { background-color: #111a29; border: 1px solid #263449; border-radius: 11px; padding: 7px; }
+            .player-controls button { min-height: 34px; padding: 6px 9px; }
+            .sidebar-nav { min-height: 38px; padding: 7px 8px; font-size: 12px; }
+            separator { background-color: #263449; }
+            paned > separator { background-color: #263449; min-width: 5px; }
+            checkbutton, checkbutton label { color: #e7edf8; }
+            scale trough { background-color: #2a3b53; border-radius: 5px; }
+            scale highlight { background-color: #2783ff; border-radius: 5px; }
+            scale slider { background-color: #dce9ff; border: 1px solid #2783ff; }
+        """)
+        Gtk.StyleContext.add_provider_for_display(
+            self.window.get_display(), theme_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        import_button = Gtk.Button(label=_("＋ Плейлист"))
+        import_button.connect("clicked", self.choose_playlist)
+        header.pack_start(import_button)
+        url_button = Gtk.Button(label=_("Из URL"))
+        url_button.connect("clicked", self.prompt_playlist_url)
+        header.pack_start(url_button)
+        main = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        outer.append(main)
+        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        sidebar.add_css_class("sidebar")
+        sidebar.set_size_request(150, -1)
+        sidebar.set_margin_top(14)
+        sidebar.set_margin_start(12)
+        sidebar.set_margin_end(10)
+        main.append(sidebar)
+        brand = Gtk.Label(label="IDC TV")
+        brand.add_css_class("title-1")
+        brand.set_halign(Gtk.Align.START)
+        sidebar.append(brand)
+        for label, key in [(_("ТВ / Каналы"), "all"), (_("Избранное"), "favorites"), (_("Недавно просмотренные"), "recent"), (_("Звук и DLNA"), "sound")]:
+            button = Gtk.Button(label=label)
+            button.set_halign(Gtk.Align.FILL)
+            button.set_hexpand(True)
+            button.set_size_request(-1, 38)
+            button.add_css_class("sidebar-nav")
+            button.connect("clicked", self.navigate, key)
+            sidebar.append(button)
+        sidebar.append(Gtk.Separator())
+        self.playlist_label = Gtk.Label(label=_("Плейлист не загружен"))
+        self.playlist_label.set_wrap(True)
+        self.playlist_label.set_halign(Gtk.Align.START)
+        sidebar.append(self.playlist_label)
+
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        content.set_hexpand(True)
+        content.set_margin_top(14)
+        content.set_margin_start(14)
+        content.set_margin_end(14)
+        content.set_margin_bottom(14)
+        main.append(content)
+
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text(_("Поиск каналов…"))
+        self.search.connect("search-changed", lambda _entry: self.populate_channels())
+        content.append(self.search)
+        self.status = Gtk.Label(label=_("Добавьте локальный M3U/M3U8-файл или URL плейлиста."))
+        self.status.set_halign(Gtk.Align.START)
+        self.status.set_wrap(True)
+        content.append(self.status)
+
+        split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        split.set_wide_handle(True)
+        split.set_vexpand(True)
+        split.set_hexpand(True)
+        split.set_position(340)
+        split.set_shrink_start_child(True)
+        split.set_shrink_end_child(True)
+        content.append(split)
+        channel_scroll = Gtk.ScrolledWindow()
+        channel_scroll.set_min_content_width(220)
+        self.channel_list = Gtk.ListBox()
+        self.channel_list.add_css_class("channel-list")
+        self.channel_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.channel_list.connect("row-activated", self._row_activated)
+        channel_scroll.set_child(self.channel_list)
+        split.set_start_child(channel_scroll)
+
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        right.set_margin_start(14)
+        right.set_hexpand(True)
+        right.set_vexpand(True)
+        right.set_size_request(320, 240)
+        split.set_end_child(right)
+        self.video_area = Gtk.Overlay()
+        self.video_area.add_css_class("video-frame")
+        self.video_area.set_hexpand(True)
+        self.video_area.set_vexpand(True)
+        self.video_area.set_size_request(320, 220)
+        self.video_picture = Gtk.Picture()
+        self.video_picture.set_hexpand(True)
+        self.video_picture.set_vexpand(True)
+        self.video_picture.set_can_shrink(True)
+        self.video_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self.video_area.set_child(self.video_picture)
+        self.video_placeholder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.video_placeholder.set_halign(Gtk.Align.CENTER)
+        self.video_placeholder.set_valign(Gtk.Align.CENTER)
+        self.video_title = Gtk.Label(label=_("Добро пожаловать"))
+        self.video_title.add_css_class("title-1")
+        self.video_title.set_wrap(True)
+        self.video_placeholder.append(self.video_title)
+        self.video_hint = Gtk.Label(label=_("Выберите канал и нажмите «Воспроизвести».\nВидео будет показано здесь, внутри окна."))
+        self.video_hint.set_justify(Gtk.Justification.CENTER)
+        self.video_hint.set_wrap(True)
+        self.video_placeholder.append(self.video_hint)
+        self.video_placeholder.set_can_target(False)
+        self.video_area.add_overlay(self.video_placeholder)
+        right.append(self.video_area)
+        scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        scroll.connect("scroll", self._video_scroll)
+        self.video_picture.add_controller(scroll)
+        self.is_fullscreen = False
+        self.fullscreen_window = None
+        self.fullscreen_parent = right
+        video_click = Gtk.GestureClick.new()
+        video_click.set_button(1)
+        video_click.connect("pressed", self._video_clicked)
+        self.video_picture.add_controller(video_click)
+
+        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        controls.add_css_class("player-controls")
+        controls.set_homogeneous(True)
+        previous = Gtk.Button(label=_("⏮ Предыдущий"))
+        previous.set_tooltip_text(_("Переключить на предыдущий канал"))
+        previous.set_hexpand(True)
+        previous.connect("clicked", lambda _b: self.play_adjacent_channel(-1))
+        controls.append(previous)
+        pause = Gtk.Button(label=_("Ⅱ Пауза / продолжить"))
+        pause.set_hexpand(True)
+        pause.connect("clicked", lambda _b: self.toggle_player_pause())
+        controls.append(pause)
+        stop = Gtk.Button(label=_("■ Стоп"))
+        stop.set_hexpand(True)
+        stop.connect("clicked", lambda _b: self.stop_player())
+        controls.append(stop)
+        favorite = Gtk.Button(label=_("☆ В избранное"))
+        favorite.set_hexpand(True)
+        favorite.connect("clicked", self.toggle_favorite)
+        controls.append(favorite)
+        next_button = Gtk.Button(label=_("Следующий ⏭"))
+        next_button.set_hexpand(True)
+        next_button.set_tooltip_text(_("Переключить на следующий канал"))
+        next_button.connect("clicked", lambda _b: self.play_adjacent_channel(1))
+        controls.append(next_button)
+        fullscreen = Gtk.Button(label=_("⛶ Полный экран"))
+        fullscreen.set_hexpand(True)
+        fullscreen.set_tooltip_text("Двойной щелчок по видео также включает и выключает полный экран")
+        fullscreen.connect("clicked", lambda _b: self.toggle_fullscreen())
+        controls.append(fullscreen)
+        right.append(controls)
+
+        self.sound_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.sound_panel.add_css_class("sidebar")
+        self.sound_panel.set_margin_top(18)
+        self.sound_panel.set_margin_bottom(14)
+        self.sound_panel.set_margin_start(18)
+        self.sound_panel.set_margin_end(18)
+        sound_title = Gtk.Label(label=_("Звук ноутбука и телевизор DLNA"))
+        sound_title.add_css_class("title-2")
+        sound_title.set_halign(Gtk.Align.START)
+        self.sound_panel.append(sound_title)
+        self.volume_label = Gtk.Label(label=_("Проверка PipeWire…"))
+        self.volume_label.set_halign(Gtk.Align.START)
+        self.sound_panel.append(self.volume_label)
+        self.sync_volume_button = Gtk.CheckButton(label=_("Синхронизировать громкость ноутбука и ТВ"))
+        self.sync_volume_button.set_active(self.sync_volume)
+        self.sync_volume_button.connect("toggled", self._toggle_volume_sync)
+        self.sound_panel.append(self.sync_volume_button)
+        vol_buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for label, callback in [("− 5%", lambda: self.change_volume(-5)), ("＋ 5%", lambda: self.change_volume(5)), (_("Вкл./выкл. звук"), self.toggle_mute)]:
+            b = Gtk.Button(label=label)
+            b.connect("clicked", lambda _b, cb=callback: cb())
+            vol_buttons.append(b)
+        self.sound_panel.append(vol_buttons)
+        self.volume_sync_hint = Gtk.Label(label="Кнопки −/+ меняют громкость ноутбука и выбранного ТВ одновременно. Отключите синхронизацию, чтобы менять только ноутбук.")
+        self.volume_sync_hint.set_wrap(True)
+        self.volume_sync_hint.set_halign(Gtk.Align.START)
+        self.sound_panel.append(self.volume_sync_hint)
+        self.dlna_status = Gtk.Label(label="Поиск телевизоров в локальной сети.")
+        self.dlna_status.set_wrap(True)
+        self.dlna_status.set_halign(Gtk.Align.START)
+        self.sound_panel.append(self.dlna_status)
+        self.device_list = Gtk.ListBox()
+        self.device_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.sound_panel.append(self.device_list)
+        scan = Gtk.Button(label=_("Найти устройства DLNA"))
+        scan.connect("clicked", self.scan_dlna)
+        self.sound_panel.append(scan)
+        dlna_controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for label, action in [(_("▶ ТВ Play"), "play"), (_("Ⅱ ТВ Pause"), "pause"), (_("■ ТВ Stop"), "stop"), (_("ТВ −"), "vol_down"), (_("ТВ +"), "vol_up")]:
+            button = Gtk.Button(label=label)
+            button.connect("clicked", self._dlna_action, action)
+            dlna_controls.append(button)
+        self.sound_panel.append(dlna_controls)
+        self.tv_hint = Gtk.Label(label="DLNA управляет плеером самого ТВ и его громкостью. IPTV воспроизводится внутри окна на ноутбуке.")
+        self.tv_hint.set_wrap(True)
+        self.tv_hint.set_halign(Gtk.Align.START)
+        self.sound_panel.append(self.tv_hint)
+        self.sound_panel.set_hexpand(True)
+        self.sound_panel.set_vexpand(True)
+        self.sound_scroll = Gtk.ScrolledWindow()
+        self.sound_scroll.set_hexpand(True)
+        self.sound_scroll.set_vexpand(True)
+        self.sound_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.sound_scroll.set_child(self.sound_panel)
+        self.sound_window = Gtk.Window(application=self, title=_("Звук и DLNA"))
+        self.sound_window.set_default_size(620, 560)
+        self.sound_window.set_resizable(True)
+        self.sound_window.set_transient_for(self.window)
+        self.sound_window.set_child(self.sound_scroll)
+        self.sound_window.connect("close-request", self._hide_sound_window)
+
+        self.refresh_audio()
+        self.window.present()
+        GLib.idle_add(self._restore_saved_playlist)
+        # Discover DLNA renderers automatically after the main window is shown.
+        # This restores the saved TV selection without requiring the Sound/DLNA panel to be opened.
+        GLib.idle_add(self.scan_dlna, None)
+
+    def _hide_sound_window(self, _window):
+        self.sound_window.set_visible(False)
+        return True
+
+    def navigate(self, _button, key):
+        if key == "sound":
+            self.sound_window.present()
+            if not self.devices and not self._dlna_scan_in_progress:
+                self.scan_dlna(None)
+            return
+        self.view_mode = key if key in ("favorites", "recent") else "all"
+        self.populate_channels()
+        labels = {"all": "Каналов", "favorites": "Каналов в избранном", "recent": "Недавно просмотрено"}
+        self.status.set_text(f"{labels[self.view_mode]}: {len(self.visible_channels)}")
+
+    def choose_playlist(self, _button):
+        dialog = Gtk.FileChooserNative.new(_("Открыть IPTV-плейлист"), self.window, Gtk.FileChooserAction.OPEN, _("Открыть"), _("Отмена"))
+        file_filter = Gtk.FileFilter()
+        file_filter.set_name("Плейлисты M3U")
+        file_filter.add_pattern("*.m3u")
+        file_filter.add_pattern("*.m3u8")
+        dialog.add_filter(file_filter)
+        dialog.connect("response", self._playlist_file_response)
+        dialog.show()
+
+    def _playlist_file_response(self, dialog, response):
+        if response == Gtk.ResponseType.ACCEPT:
+            file = dialog.get_file()
+            if file:
+                path = file.get_path()
+                if path:
+                    try:
+                        self.load_playlist(Path(path).read_text(encoding="utf-8-sig", errors="replace"), Path(path).name, source=path)
+                    except OSError as exc:
+                        self.status.set_text(f"Не удалось открыть плейлист: {exc}")
+        dialog.destroy()
+
+    def prompt_playlist_url(self, _button):
+        dialog = Gtk.Dialog(title=_("Добавить плейлист по URL"), transient_for=self.window, modal=True)
+        dialog.add_button(_("Отмена"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(_("Загрузить"), Gtk.ResponseType.ACCEPT)
+        dialog.set_default_size(520, 100)
+        entry = Gtk.Entry()
+        entry.set_placeholder_text(_("https://example.com/playlist.m3u"))
+        entry.set_hexpand(True)
+        entry.set_margin_top(12)
+        entry.set_margin_bottom(12)
+        entry.set_margin_start(12)
+        entry.set_margin_end(12)
+        dialog.get_content_area().append(entry)
+        dialog.connect("response", self._playlist_url_response, entry)
+        dialog.present()
+
+    def _playlist_url_response(self, dialog, response, entry):
+        url = entry.get_text().strip()
+        dialog.destroy()
+        if response != Gtk.ResponseType.ACCEPT:
+            return
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            self.status.set_text("Укажите корректный HTTP/HTTPS URL плейлиста.")
+            return
+        self.status.set_text("Загрузка плейлиста…")
+        threading.Thread(target=self._download_playlist, args=(url,), daemon=True).start()
+
+    def _download_playlist(self, url):
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "IDC-TV-Player/0.2"})
+            with urllib.request.urlopen(request, timeout=20) as response:
+                text = response.read(15 * 1024 * 1024 + 1)
+            if len(text) > 15 * 1024 * 1024:
+                raise ValueError("Плейлист больше 15 МБ")
+            decoded = text.decode("utf-8-sig", errors="replace")
+            GLib.idle_add(self.load_playlist, decoded, urlparse(url).hostname or "URL-плейлист", url)
+        except Exception as exc:
+            GLib.idle_add(self.status.set_text, f"Не удалось загрузить плейлист: {exc}")
+
+    def load_playlist(self, text, title="Плейлист", source=""):
+        parsed = parse_m3u(text)
+        if not parsed:
+            self.status.set_text("В плейлисте не найдено каналов. Проверьте формат M3U и ссылки.")
+            return
+        self.channels = parsed
+        self.playlist_title = title
+        self.playlist_source = source or self.playlist_source
+        self.playlist_label.set_text(title)
+        self.populate_channels()
+        try:
+            self.playlist_cache_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.playlist_cache_path.with_suffix(".tmp")
+            temporary.write_text(text, encoding="utf-8")
+            temporary.replace(self.playlist_cache_path)
+        except OSError as exc:
+            self.status.set_text(f"Плейлист загружен, но кеш не сохранён: {exc}")
+        self._save_state()
+        self.status.set_text(f"Загружено каналов: {len(parsed)} · плейлист сохранён")
+
+
+    def _restore_saved_playlist(self):
+        """Load the last playlist on startup, then refresh it from its saved source."""
+        source = self.playlist_source or ""
+        is_url = source.startswith(("http://", "https://"))
+        title = self.playlist_title or (
+            Path(source).name if source and not is_url else "Последний плейлист"
+        )
+
+        # Show the cached playlist immediately, even if the network source is offline.
+        try:
+            if self.playlist_cache_path.is_file():
+                cached = self.playlist_cache_path.read_text(
+                    encoding="utf-8-sig", errors="replace"
+                )
+                self.load_playlist(cached, title, source=source)
+        except OSError as exc:
+            self.status.set_text(f"Не удалось восстановить кеш плейлиста: {exc}")
+
+        # Refresh a saved URL automatically on every application start.
+        if is_url:
+            self.status.set_text("Обновление плейлиста из сохранённого URL…")
+            threading.Thread(
+                target=self._download_playlist, args=(source,), daemon=True
+            ).start()
+        # For a local playlist, re-read the original file if it still exists.
+        elif source:
+            try:
+                path = Path(source)
+                if path.is_file():
+                    self.load_playlist(
+                        path.read_text(encoding="utf-8-sig", errors="replace"),
+                        title,
+                        source=source,
+                    )
+            except OSError as exc:
+                self.status.set_text(
+                    f"Используется сохранённый плейлист; исходный файл недоступен: {exc}"
+                )
+        return GLib.SOURCE_REMOVE
+
+    def _scan_saved_dlna_devices(self):
+        """Rediscover devices at startup; the previously selected renderer is restored by its description URL."""
+        if self.window and self.window.get_visible():
+            self.scan_dlna(None)
+        return GLib.SOURCE_REMOVE
+
+    def populate_channels(self):
+        while row := self.channel_list.get_row_at_index(0):
+            self.channel_list.remove(row)
+        query = self.search.get_text().strip().casefold() if hasattr(self, "search") else ""
+        by_url = {c.url: c for c in self.channels}
+        if self.view_mode == "recent":
+            candidates = [Channel(item.get("name") or item.get("url", "Канал"), item.get("url", ""), item.get("group", "Без категории"), item.get("logo", "")) for item in self.recent_channels if item.get("url")]
+            known = {c.url for c in candidates}
+            candidates.extend(by_url[url] for url in self.recent if url in by_url and url not in known)
+        else:
+            candidates = self.channels
+        base_candidates = [
+            c for c in candidates
+            if (not query or query in c.name.casefold() or query in c.group.casefold())
+            and (self.view_mode != "favorites" or c.url in self.favorites)
+        ]
+        # Sort channels by group, then by channel name, without adding group tabs.
+        self.visible_channels = sorted(
+            base_candidates,
+            key=lambda c: ((c.group or "Без категории").casefold(), c.name.casefold()),
+        )
+        for channel in self.visible_channels:
+            row = Gtk.ListBoxRow()
+            row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            row_box.set_margin_top(6)
+            row_box.set_margin_bottom(6)
+            row_box.set_margin_start(9)
+            row_box.set_margin_end(9)
+            logo_image = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
+            logo_image.set_pixel_size(40)
+            logo_image.set_size_request(48, 40)
+            logo_image.set_valign(Gtk.Align.CENTER)
+            labels_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            labels_box.set_hexpand(True)
+            label = Gtk.Label(label=channel.name)
+            label.set_halign(Gtk.Align.START)
+            label.set_ellipsize(3)
+            group = Gtk.Label(label=channel.group)
+            group.add_css_class("dim-label")
+            group.set_halign(Gtk.Align.START)
+            labels_box.append(label)
+            labels_box.append(group)
+            row_box.append(logo_image)
+            row_box.append(labels_box)
+            row.set_child(row_box)
+            row.channel = channel
+            row.logo_image = logo_image
+            self.channel_list.append(row)
+            self._load_channel_logo(channel, logo_image)
+
+    def _load_channel_logo(self, channel, image):
+        """Load tvg-logo asynchronously and cache it locally, so the channel list stays responsive."""
+        logo = (channel.logo or "").strip()
+        if not logo:
+            return
+        source = self.playlist_source or ""
+        if source.startswith(("http://", "https://")):
+            logo = urljoin(source, logo)
+        if logo.startswith("file://"):
+            logo = logo[7:]
+        if not logo.startswith(("http://", "https://")):
+            try:
+                if Path(logo).is_file():
+                    image.set_from_file(logo)
+            except (OSError, TypeError):
+                pass
+            return
+        cache_dir = Path.home() / ".cache" / "idctv-pley" / "logos"
+        cache_key = hashlib.sha256(logo.encode("utf-8")).hexdigest()
+        suffix = Path(urlparse(logo).path).suffix.lower()
+        if suffix not in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"):
+            suffix = ".img"
+        cached = cache_dir / (cache_key + suffix)
+        if cached.is_file():
+            image.set_from_file(str(cached))
+            return
+
+        def download_logo():
+            try:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                request = urllib.request.Request(logo, headers={"User-Agent": "Mozilla/5.0 IDC-TV-Player"})
+                with urllib.request.urlopen(request, timeout=8) as response:
+                    data = response.read(3 * 1024 * 1024 + 1)
+                if not data or len(data) > 3 * 1024 * 1024:
+                    return
+                temporary = cached.with_suffix(cached.suffix + ".tmp")
+                temporary.write_bytes(data)
+                temporary.replace(cached)
+                GLib.idle_add(self._set_logo_image, image, str(cached))
+            except Exception:
+                # A broken or unavailable logo should not prevent channel playback.
+                pass
+
+        threading.Thread(target=download_logo, daemon=True).start()
+
+    @staticmethod
+    def _set_logo_image(image, path):
+        try:
+            image.set_from_file(path)
+        except Exception:
+            pass
+        return GLib.SOURCE_REMOVE
+
+    def _row_activated(self, _list, row):
+        self.current_channel = getattr(row, "channel", None)
+        self.play_selected()
+
+    def play_adjacent_channel(self, direction):
+        """Play previous/next channel, wrapping at either end of the visible list."""
+        candidates = self.visible_channels or self.channels
+        if not candidates:
+            self.status.set_text("Сначала загрузите плейлист.")
+            return
+        current_url = self.current_channel.url if self.current_channel else None
+        if current_url is None:
+            row = self.channel_list.get_selected_row()
+            selected = getattr(row, "channel", None) if row else None
+            current_url = selected.url if selected else None
+        index = next((i for i, channel in enumerate(candidates) if channel.url == current_url), -1)
+        if index < 0:
+            index = 0 if direction > 0 else len(candidates) - 1
+        else:
+            index = (index + direction) % len(candidates)
+        channel = candidates[index]
+        self.current_channel = channel
+        row = self.channel_list.get_row_at_index(index)
+        if row and getattr(row, "channel", None) and row.channel.url == channel.url:
+            self.channel_list.select_row(row)
+        self.play_selected()
+
+    def _video_clicked(self, _gesture, n_press, _x, _y):
+        if n_press == 2:
+            self.toggle_fullscreen()
+
+    def toggle_fullscreen(self):
+        """Show only the video surface in a dedicated fullscreen window."""
+        if not self.window or not hasattr(self, "video_area"):
+            return
+        if self.is_fullscreen:
+            self._leave_fullscreen()
+            return
+
+        # A GTK widget can have only one parent: move the video surface out of
+        # the main layout instead of fullscreening the whole application.
+        if self.fullscreen_parent:
+            self.fullscreen_parent.remove(self.video_area)
+        fullscreen_window = Gtk.Window(title="IDC TV Player — Полный экран")
+        fullscreen_window.set_application(self)
+        fullscreen_window.set_decorated(False)
+        # Fill the display in fullscreen; crop a little rather than leaving
+        # empty bands above and below a 16:9 stream on another aspect ratio.
+        self.video_picture.set_content_fit(Gtk.ContentFit.COVER)
+        fullscreen_window.set_child(self.video_area)
+        fullscreen_window.connect("close-request", self._fullscreen_close_requested)
+        key_controller = Gtk.EventControllerKey.new()
+        key_controller.connect("key-pressed", self._fullscreen_key_pressed)
+        fullscreen_window.add_controller(key_controller)
+
+        # Mouse side buttons (Back/Forward, usually buttons 8/9 on Linux)
+        # switch channels while the video is in fullscreen mode.
+        mouse_buttons = Gtk.GestureClick.new()
+        mouse_buttons.set_button(0)
+        mouse_buttons.connect("pressed", self._fullscreen_mouse_button_pressed)
+        fullscreen_window.add_controller(mouse_buttons)
+
+        self.fullscreen_window = fullscreen_window
+        self.is_fullscreen = True
+        fullscreen_window.fullscreen()
+        fullscreen_window.present()
+
+    def _fullscreen_close_requested(self, _window):
+        self._leave_fullscreen()
+        return True
+
+    def _main_close_requested(self, _window):
+        # Own the complete close sequence instead of relying on the default
+        # GtkWindow handler, which has been unreliable after video reparenting.
+        GLib.idle_add(self._finish_main_close)
+        return True
+
+    def _finish_main_close(self):
+        fullscreen_window = self.fullscreen_window
+        if fullscreen_window:
+            fullscreen_window.set_child(None)
+            self.fullscreen_window = None
+            self.is_fullscreen = False
+            fullscreen_window.destroy()
+        self.stop_player()
+        sound_window = getattr(self, "sound_window", None)
+        if sound_window:
+            self.sound_window = None
+            sound_window.destroy()
+        window = self.window
+        self.window = None
+        if window:
+            window.destroy()
+        self.quit()
+        return GLib.SOURCE_REMOVE
+
+    def _fullscreen_key_pressed(self, _controller, keyval, _keycode, _state):
+        if keyval == 65307:  # Escape
+            self._leave_fullscreen()
+            return True
+        return False
+
+    def _fullscreen_mouse_button_pressed(self, gesture, _n_press, _x, _y):
+        button = gesture.get_current_button()
+        if button == 8:  # Mouse Back / previous channel
+            self.play_adjacent_channel(-1)
+            return
+        if button == 9:  # Mouse Forward / next channel
+            self.play_adjacent_channel(1)
+            return
+
+    def _leave_fullscreen(self):
+        fullscreen_window = self.fullscreen_window
+        if not fullscreen_window:
+            self.is_fullscreen = False
+            return
+        # Detach the video before destroying the temporary fullscreen window,
+        # then put it back into the original player layout.
+        fullscreen_window.set_child(None)
+        self.video_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self.fullscreen_window = None
+        self.is_fullscreen = False
+        fullscreen_window.destroy()
+        if self.fullscreen_parent and self.video_area.get_parent() is None:
+            self.fullscreen_parent.append(self.video_area)
+        if self.window:
+            self.window.present()
+
+    def play_selected(self, _button=None):
+        row = self.channel_list.get_selected_row()
+        channel = getattr(row, "channel", None) if row else self.current_channel
+        if not channel:
+            self.status.set_text("Сначала выберите канал в списке.")
+            return
+        self.current_channel = channel
+        self._remember_recent(channel)
+        self.stop_player()
+        self.video_title.set_text(channel.name)
+        self.video_hint.set_text("Подключение к потоку…")
+        try:
+            pipeline = Gst.ElementFactory.make("playbin", "idctv-player")
+            sink = Gst.ElementFactory.make("gtk4paintablesink", "idctv-video-sink")
+            if not pipeline or not sink:
+                raise RuntimeError("Не найден GStreamer playbin или gtk4paintablesink. Установите gstreamer1.0-gtk4.")
+            pipeline.set_property("video-sink", sink)
+            pipeline.set_property("uri", channel.url)
+            bus = pipeline.get_bus()
+            bus.add_signal_watch()
+            bus.connect("message", self._on_player_message)
+            self.player_pipeline = pipeline
+            self.video_sink = sink
+            self.player_bus = bus
+            result = pipeline.set_state(Gst.State.PLAYING)
+            if result == Gst.StateChangeReturn.FAILURE:
+                raise RuntimeError("GStreamer не смог запустить воспроизведение этого потока.")
+            paintable = sink.get_property("paintable")
+            if paintable:
+                self.video_picture.set_paintable(paintable)
+            self.video_placeholder.set_visible(False)
+            self.player_paused = False
+            self.video_hint.set_text("Встроенное воспроизведение GStreamer. Колесо мыши меняет громкость ноутбука и ТВ.")
+            self.status.set_text(f"Подключение: {channel.name}")
+        except Exception as exc:
+            self.stop_player()
+            self.video_title.set_text(channel.name)
+            self.video_hint.set_text(str(exc))
+            self.status.set_text(f"Не удалось запустить поток: {exc}")
+
+    def _on_player_message(self, bus, message):
+        if message.type == Gst.MessageType.ERROR:
+            error, _debug = message.parse_error()
+            channel_name = self.current_channel.name if self.current_channel else "канал"
+            self.stop_player()
+            self.video_title.set_text(channel_name)
+            self.video_hint.set_text(f"Ошибка воспроизведения: {error.message}")
+            self.status.set_text(f"Ошибка GStreamer: {error.message}")
+        elif message.type == Gst.MessageType.EOS:
+            self.stop_player()
+            self.status.set_text("Воспроизведение завершено.")
+        elif message.type == Gst.MessageType.STATE_CHANGED and message.src == self.player_pipeline:
+            _old, new, _pending = message.parse_state_changed()
+            if new == Gst.State.PLAYING:
+                if self.video_sink:
+                    paintable = self.video_sink.get_property("paintable")
+                    if paintable:
+                        self.video_picture.set_paintable(paintable)
+                self.video_hint.set_text("Воспроизведение внутри окна IDC TV Player.")
+                if self.current_channel:
+                    self.status.set_text(f"Воспроизводится: {self.current_channel.name}")
+
+    def _video_scroll(self, _controller, _dx, dy):
+        if dy < 0:
+            self.change_volume(5)
+            return True
+        if dy > 0:
+            self.change_volume(-5)
+            return True
+        return False
+
+    def toggle_player_pause(self):
+        if not self.player_pipeline:
+            self.status.set_text("Сначала запустите канал.")
+            return
+        target = Gst.State.PLAYING if self.player_paused else Gst.State.PAUSED
+        result = self.player_pipeline.set_state(target)
+        if result == Gst.StateChangeReturn.FAILURE:
+            self.status.set_text("Не удалось изменить состояние воспроизведения.")
+            return
+        self.player_paused = not self.player_paused
+        self.status.set_text(_("Воспроизведение продолжено.") if not self.player_paused else "Пауза.")
+
+    def stop_player(self):
+        pipeline = self.player_pipeline
+        bus = self.player_bus
+        self.player_pipeline = None
+        self.player_bus = None
+        self.video_sink = None
+        self.player_paused = False
+        if pipeline:
+            try:
+                pipeline.set_state(Gst.State.NULL)
+            except Exception:
+                pass
+        if bus:
+            try:
+                bus.remove_signal_watch()
+            except Exception:
+                pass
+        if hasattr(self, "video_picture"):
+            self.video_picture.set_paintable(None)
+        if hasattr(self, "video_placeholder"):
+            self.video_placeholder.set_visible(True)
+
+    def toggle_favorite(self, _button):
+        row = self.channel_list.get_selected_row()
+        channel = getattr(row, "channel", None) if row else self.current_channel
+        if not channel:
+            self.status.set_text("Выберите канал, чтобы добавить его в избранное.")
+            return
+        if channel.url in self.favorites:
+            self.favorites.remove(channel.url)
+            self.status.set_text("Удалено из избранного.")
+        else:
+            self.favorites.add(channel.url)
+            self.status.set_text("Добавлено в избранное.")
+        self._save_state()
+        if self.view_mode == "favorites":
+            self.populate_channels()
+
+    def _load_state(self):
+        try:
+            state = json.loads(self.state_path.read_text(encoding="utf-8"))
+            self.favorites = set(state.get("favorites", []))
+            self.recent = list(dict.fromkeys(state.get("recent", [])))[:50]
+            self.recent_channels = [item for item in state.get("recent_channels", []) if isinstance(item, dict) and item.get("url")][:50]
+            self.playlist_source = str(state.get("playlist_source", ""))
+            self.playlist_title = str(state.get("playlist_title", ""))
+            self.saved_renderer_location = str(state.get("selected_renderer_location", ""))
+            self.saved_renderer_udn = str(state.get("selected_renderer_udn", ""))
+            self.saved_renderer_name = str(state.get("selected_renderer_name", ""))
+            self.sync_volume = bool(state.get("sync_volume", True))
+        except (OSError, ValueError, TypeError):
+            self.favorites = set()
+            self.recent = []
+            self.recent_channels = []
+            self.playlist_source = ""
+            self.playlist_title = ""
+            self.saved_renderer_location = ""
+            self.saved_renderer_udn = ""
+            self.saved_renderer_name = ""
+            self.sync_volume = True
+
+    def _save_state(self):
+        try:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.state_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps({
+                "favorites": sorted(self.favorites),
+                "recent": self.recent[:50],
+                "recent_channels": self.recent_channels[:50],
+                "playlist_source": self.playlist_source,
+                "playlist_title": self.playlist_title,
+                "selected_renderer_location": self.saved_renderer_location,
+                "selected_renderer_udn": self.saved_renderer_udn,
+                "selected_renderer_name": self.saved_renderer_name,
+                "sync_volume": self.sync_volume,
+            }, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(self.state_path)
+        except OSError as exc:
+            if self.window:
+                self.status.set_text(f"Не удалось сохранить настройки: {exc}")
+
+    def _remember_recent(self, channel):
+        self.recent = [channel.url] + [url for url in self.recent if url != channel.url]
+        self.recent = self.recent[:50]
+        self.recent_channels = [{"url": channel.url, "name": channel.name, "group": channel.group, "logo": channel.logo}] + [item for item in self.recent_channels if item.get("url") != channel.url]
+        self.recent_channels = self.recent_channels[:50]
+        self._save_state()
+        if self.view_mode == "recent":
+            self.populate_channels()
+
+    def refresh_audio(self):
+        output, code = run_command(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+        self.volume_label.set_text("Выход по умолчанию: " + output if code == 0 and output else "PipeWire/wpctl не найден.")
+
+    def _toggle_volume_sync(self, button):
+        self.sync_volume = button.get_active()
+        self._save_state()
+        if self.sync_volume:
+            self.volume_sync_hint.set_text("Синхронизация включена: кнопки −/+ меняют громкость ноутбука и выбранного ТВ одновременно.")
+        else:
+            self.volume_sync_hint.set_text("Синхронизация выключена: кнопки −/+ меняют только громкость ноутбука. Громкость ТВ — кнопками «ТВ −/+».")
+
+    def _start_volume_event_listener(self):
+        try:
+            os.unlink(self.volume_event_socket)
+        except FileNotFoundError:
+            pass
+        def listen():
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as server:
+                try:
+                    server.bind(self.volume_event_socket)
+                    os.chmod(self.volume_event_socket, 0o600)
+                    server.settimeout(1)
+                    while not getattr(self, "_volume_listener_stop", False):
+                        try:
+                            data = server.recv(32)
+                        except socket.timeout:
+                            continue
+                        if data == b"up":
+                            GLib.idle_add(self.change_volume, 5)
+                        elif data == b"down":
+                            GLib.idle_add(self.change_volume, -5)
+                except OSError:
+                    pass
+        self._volume_listener_stop = False
+        self.volume_event_thread = threading.Thread(target=listen, daemon=True)
+        self.volume_event_thread.start()
+
+    def change_volume(self, delta):
+        sign = "+" if delta > 0 else "-"
+        _output, code = run_command(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"0.05{sign}"])
+        self.refresh_audio()
+        if code != 0:
+            self.volume_sync_hint.set_text("Не удалось изменить громкость ноутбука через PipeWire/wpctl.")
+            return
+        renderer = self.selected_renderer if self.sync_volume else None
+        if renderer:
+            service = renderer["services"].get("rendering")
+            if not service:
+                GLib.idle_add(self.tv_hint.set_text, "Громкость ноутбука изменена, но ТВ не поддерживает RenderingControl.")
+                return
+            # Use the TV's own current DLNA volume and apply the same step
+            # as the laptop. This is more compatible with renderers than
+            # forcing the laptop's PipeWire linear value as an absolute TV level.
+            threading.Thread(target=self._tv_change_volume, args=(renderer, service, delta), daemon=True).start()
+        elif self.sync_volume:
+            self.volume_sync_hint.set_text("Громкость ноутбука изменена. Выберите телевизор DLNA для синхронизации его уровня громкости.")
+
+    def toggle_mute(self):
+        run_command(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+        self.refresh_audio()
+
+    def scan_dlna(self, _button):
+        if self._dlna_scan_in_progress:
+            return
+        self._dlna_scan_in_progress = True
+        self.dlna_status.set_text("Идёт поиск UPnP/DLNA MediaRenderer…")
+        threading.Thread(target=self._discover_ssdp, daemon=True).start()
+
+    def _discover_ssdp(self):
+        found = set()
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP) as sock:
+                sock.settimeout(0.4)
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+                sock.sendto(SSDP_REQUEST.encode(), ("239.255.255.250", 1900))
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline:
+                    try:
+                        data, _address = sock.recvfrom(65507)
+                    except socket.timeout:
+                        continue
+                    headers = {}
+                    for line in data.decode("utf-8", errors="replace").splitlines()[1:]:
+                        if ":" in line:
+                            key, value = line.split(":", 1)
+                            headers[key.strip().lower()] = value.strip()
+                    if headers.get("location"):
+                        found.add((headers.get("server", "UPnP-устройство"), headers["location"]))
+        except OSError as exc:
+            GLib.idle_add(self._show_devices, [], str(exc))
+            return
+        GLib.idle_add(self._show_devices, sorted(found), None)
+
+    def _show_devices(self, devices, error):
+        self._dlna_scan_in_progress = False
+        while row := self.device_list.get_row_at_index(0):
+            self.device_list.remove(row)
+        self.devices = []
+        # Keep the currently selected renderer while discovery runs. Clearing
+        # it here makes volume synchronization stop as soon as a scan starts;
+        # _populate_renderers will replace it with the rediscovered renderer.
+        if error:
+            self.dlna_status.set_text(f"Ошибка поиска: {error}")
+        elif devices:
+            self.dlna_status.set_text(f"Найдено UPnP-ответов: {len(devices)}. Загружаю возможности устройств…")
+            threading.Thread(target=self._load_renderer_descriptions, args=(devices,), daemon=True).start()
+        else:
+            self.dlna_status.set_text("Устройства не ответили. Проверьте сеть и включённый DLNA/Smart Share на телевизоре.")
+        return GLib.SOURCE_REMOVE
+
+    def _load_renderer_descriptions(self, devices):
+        renderers = []
+        for server, location in devices:
+            try:
+                request = urllib.request.Request(location, headers={"User-Agent": "IDC-TV-Player/0.2"})
+                with urllib.request.urlopen(request, timeout=5) as response:
+                    raw = response.read(2 * 1024 * 1024 + 1)
+                if len(raw) > 2 * 1024 * 1024:
+                    continue
+                root = ET.fromstring(raw)
+                friendly = next((el.text.strip() for el in root.iter() if el.tag.endswith("friendlyName") and el.text and el.text.strip()), server)
+                udn = next((el.text.strip() for el in root.iter() if el.tag.endswith("UDN") and el.text and el.text.strip()), "")
+                base_el = next((el.text for el in root.iter() if el.tag.endswith("URLBase") and el.text), None)
+                base = base_el.strip() if base_el else location
+                services = {}
+                for service in root.iter():
+                    if not service.tag.endswith("service"):
+                        continue
+                    values = {}
+                    for child in service:
+                        values[child.tag.split("}")[-1]] = (child.text or "").strip()
+                    service_type = values.get("serviceType", "")
+                    if service_type == AVTRANSPORT or service_type.startswith("urn:schemas-upnp-org:service:AVTransport:"):
+                        services["avtransport"] = {"type": service_type, "control": urljoin(base, values.get("controlURL", ""))}
+                    if service_type == RENDERING_CONTROL or service_type.startswith("urn:schemas-upnp-org:service:RenderingControl:"):
+                        services["rendering"] = {"type": service_type, "control": urljoin(base, values.get("controlURL", ""))}
+                renderers.append({"name": friendly, "server": server, "location": location, "udn": udn, "services": services})
+            except (OSError, ValueError, ET.ParseError, urllib.error.URLError):
+                renderers.append({"name": server, "server": server, "location": location, "udn": "", "services": {}})
+        GLib.idle_add(self._populate_renderers, renderers)
+
+    def _populate_renderers(self, renderers):
+        while row := self.device_list.get_row_at_index(0):
+            self.device_list.remove(row)
+        self.devices = renderers
+        # Prefer the UPnP UDN (device identity), because the description URL can
+        # change across restarts or network renewals. Fall back to the old URL
+        # saved by previous app versions, then to a unique matching device name.
+        preferred_index = None
+        if self.saved_renderer_udn:
+            preferred_index = next((i for i, item in enumerate(renderers) if item.get("udn") == self.saved_renderer_udn), None)
+        if preferred_index is None and self.saved_renderer_location:
+            preferred_index = next((i for i, item in enumerate(renderers) if item.get("location") == self.saved_renderer_location), None)
+        if preferred_index is None and self.saved_renderer_name:
+            matching_names = [i for i, item in enumerate(renderers) if item.get("name") == self.saved_renderer_name]
+            if len(matching_names) == 1:
+                preferred_index = matching_names[0]
+        # Restore the saved checkbox state before connecting callbacks. GTK's
+        # programmatic set_active() must not trigger selection/autosave logic.
+        self.selected_renderer = renderers[preferred_index] if preferred_index is not None else None
+        for index, renderer in enumerate(renderers):
+            row = Gtk.ListBoxRow()
+            check = Gtk.CheckButton(label=renderer["name"])
+            check.set_halign(Gtk.Align.FILL)
+            check.set_hexpand(True)
+            check.set_margin_top(5)
+            check.set_margin_bottom(5)
+            check.set_margin_start(8)
+            check.set_margin_end(8)
+            row.set_child(check)
+            row.renderer = renderer
+            row.device_check = check
+            self.device_list.append(row)
+            check.set_active(index == preferred_index)
+            check.connect("toggled", self._renderer_check_toggled, row)
+        if renderers:
+            if preferred_index is not None:
+                self.dlna_status.set_text(f"Восстановлен выбранный телевизор: {renderers[preferred_index]['name']}")
+                services = renderers[preferred_index]["services"]
+                features = []
+                if "avtransport" in services:
+                    features.append("управление воспроизведением")
+                if "rendering" in services:
+                    features.append("громкость ТВ")
+                self.tv_hint.set_text("Доступно: " + (", ".join(features) if features else "описание получено, но стандартные команды управления не найдены"))
+            else:
+                self.dlna_status.set_text(f"Найдено устройств: {len(renderers)}. Поставьте галочку у телевизора для управления.")
+        else:
+            self.selected_renderer = None
+            self.dlna_status.set_text("Не удалось прочитать описания UPnP-устройств.")
+        return GLib.SOURCE_REMOVE
+
+    def _renderer_check_toggled(self, check, row):
+        if check.get_active():
+            # DLNA commands target one renderer at a time; keep the selection
+            # exclusive while showing it explicitly with a checkbox.
+            other = self.device_list.get_first_child()
+            while other is not None:
+                next_row = other.get_next_sibling()
+                if other is not row and getattr(other, "device_check", None):
+                    other.device_check.set_active(False)
+                other = next_row
+            self.selected_renderer = row.renderer
+            self.saved_renderer_location = self.selected_renderer.get("location", "")
+            self.saved_renderer_udn = self.selected_renderer.get("udn", "")
+            self.saved_renderer_name = self.selected_renderer.get("name", "")
+            self._save_state()
+            services = self.selected_renderer["services"]
+            features = []
+            if "avtransport" in services:
+                features.append("управление воспроизведением")
+            if "rendering" in services:
+                features.append("громкость ТВ")
+            self.tv_hint.set_text("Доступно: " + (", ".join(features) if features else "описание получено, но стандартные команды управления не найдены"))
+        elif self.selected_renderer is row.renderer:
+            self.selected_renderer = None
+            self.saved_renderer_location = ""
+            self.saved_renderer_udn = ""
+            self.saved_renderer_name = ""
+            self._save_state()
+            self.tv_hint.set_text("Выбор телевизора снят. Выберите устройство DLNA для управления и синхронизации громкости.")
+
+    def _select_renderer(self, _list, row):
+        self.selected_renderer = getattr(row, "renderer", None) if row else None
+        if self.selected_renderer:
+            self.saved_renderer_location = self.selected_renderer.get("location", "")
+            self.saved_renderer_udn = self.selected_renderer.get("udn", "")
+            self.saved_renderer_name = self.selected_renderer.get("name", "")
+            self._save_state()
+            services = self.selected_renderer["services"]
+            features = []
+            if "avtransport" in services:
+                features.append("управление воспроизведением")
+            if "rendering" in services:
+                features.append("громкость ТВ")
+            self.tv_hint.set_text("Доступно: " + (", ".join(features) if features else "описание получено, но стандартные команды управления не найдены"))
+
+    def _dlna_action(self, _button, action):
+        renderer = self.selected_renderer
+        if not renderer:
+            self.tv_hint.set_text("Сначала найдите и выберите телевизор.")
+            return
+        if action in ("play", "pause", "stop"):
+            service = renderer["services"].get("avtransport")
+            if not service:
+                self.tv_hint.set_text("Телевизор не предоставляет UPnP AVTransport.")
+                return
+            command = {"play": "Play", "pause": "Pause", "stop": "Stop"}[action]
+            args = {"InstanceID": "0"}
+            if action in ("play", "pause"):
+                args["Speed"] = "1"
+            threading.Thread(target=self._soap_action, args=(renderer, service, command, args), daemon=True).start()
+        elif action in ("vol_up", "vol_down"):
+            service = renderer["services"].get("rendering")
+            if not service:
+                self.tv_hint.set_text("Телевизор не предоставляет UPnP RenderingControl.")
+                return
+            threading.Thread(target=self._tv_change_volume, args=(renderer, service, 5 if action == "vol_up" else -5), daemon=True).start()
+
+    def _tv_set_uri_and_play(self, renderer, channel):
+        service = renderer["services"]["avtransport"]
+        ok = self._soap_action(renderer, service, "SetAVTransportURI", {
+            "InstanceID": "0", "CurrentURI": channel.url, "CurrentURIMetaData": ""
+        }, report=False)
+        if ok:
+            ok = self._soap_action(renderer, service, "Play", {"InstanceID": "0", "Speed": "1"}, report=False)
+        GLib.idle_add(self.tv_hint.set_text, f"{'Команда отправлена' if ok else 'Команда не выполнена'} на ТВ: {renderer['name']}. DLNA управляет плеером самого телевизора; IPTV на ноутбуке запускается кнопкой «Воспроизвести».")
+
+    def _tv_set_volume(self, renderer, service, value):
+        ok = self._soap_action(renderer, service, "SetVolume", {
+            "InstanceID": "0", "Channel": "Master", "DesiredVolume": str(value)
+        }, report=False)
+        if ok:
+            GLib.idle_add(self.tv_hint.set_text, f"Громкость синхронизирована: ноутбук и ТВ — {value}%.")
+        else:
+            GLib.idle_add(self.tv_hint.set_text, "Не удалось синхронизировать громкость ТВ. Проверьте поддержку DLNA RenderingControl телевизором.")
+
+    def _tv_change_volume(self, renderer, service, delta):
+        current = self._soap_action(renderer, service, "GetVolume", {"InstanceID": "0", "Channel": "Master"}, report=False, response_value="CurrentVolume")
+        if current is None:
+            GLib.idle_add(self.tv_hint.set_text, "Телевизор не вернул уровень громкости.")
+            return
+        try:
+            value = max(0, min(100, int(current) + delta))
+        except ValueError:
+            GLib.idle_add(self.tv_hint.set_text, "Телевизор вернул неизвестное значение громкости.")
+            return
+        ok = self._soap_action(renderer, service, "SetVolume", {"InstanceID": "0", "Channel": "Master", "DesiredVolume": str(value)}, report=False)
+        GLib.idle_add(self.tv_hint.set_text, f"Громкость ТВ: {value}%" if ok else "Телевизор не принял команду изменения громкости.")
+
+    def _soap_action(self, renderer, service, action, arguments, report=True, response_value=None):
+        control_url = service.get("control", "")
+        service_type = service.get("type", "")
+        if not control_url or not service_type:
+            return None if response_value else False
+        body_args = "".join(f"<{key}>{escape(str(value))}</{key}>" for key, value in arguments.items())
+        envelope = (
+            '<?xml version="1.0" encoding="utf-8"?>'
+            '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+            's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+            f'<s:Body><u:{action} xmlns:u="{service_type}">{body_args}</u:{action}></s:Body></s:Envelope>'
+        ).encode("utf-8")
+        request = urllib.request.Request(control_url, data=envelope, headers={
+            "Content-Type": 'text/xml; charset="utf-8"',
+            "SOAPAction": f'"{service_type}#{action}"',
+            "User-Agent": "IDC-TV-Player/0.2",
+        }, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=6) as response:
+                payload = response.read(1024 * 1024)
+            if response_value:
+                root = ET.fromstring(payload)
+                return next((el.text for el in root.iter() if el.tag.endswith(response_value) and el.text), None)
+            return True
+        except (OSError, ValueError, ET.ParseError, urllib.error.URLError) as exc:
+            if report:
+                GLib.idle_add(self.tv_hint.set_text, f"Ошибка команды {action}: {exc}")
+            return None if response_value else False
+
+    def do_shutdown(self):
+        self.stop_player()
+        Gtk.Application.do_shutdown(self)
+
+
+def shutil_which(name):
+    from shutil import which
+    return which(name)
+
+
+if __name__ == "__main__":
+    IdcTvPley().run()
