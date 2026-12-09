@@ -402,7 +402,8 @@ class IdcTvPley(Gtk.Application):
             buttons=Gtk.ButtonsType.CANCEL,
             text=_("Удалить текущий плейлист?"),
         )
-        dialog.set_secondary_text(
+        dialog.set_property(
+            "secondary-text",
             _("Плейлист будет удалён из приложения вместе с локальным кешем. Это действие нельзя отменить.")
         )
         dialog.add_button(_("Удалить"), Gtk.ResponseType.ACCEPT)
