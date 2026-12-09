@@ -377,9 +377,11 @@ class IdcTvPley(Gtk.Application):
         self.seek_row.append(self.seek_duration_label)
         right.append(controls)
         right.append(self.seek_row)
-        right.reorder_child_after(controls, None)
+        # Keep the compact logo/title strip above the video, with controls below it.
+        right.reorder_child_after(self.channel_info, None)
+        right.reorder_child_after(self.video_area, self.channel_info)
+        right.reorder_child_after(controls, self.video_area)
         right.reorder_child_after(self.seek_row, controls)
-        right.reorder_child_after(self.channel_info, self.seek_row)
 
         self.sound_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.sound_panel.add_css_class("sidebar")
