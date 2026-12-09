@@ -489,131 +489,17 @@ class IdcTvPley(Gtk.Application):
         GLib.idle_add(self.scan_dlna, None)
 
     def open_radar_window(self, _button=None):
-        if self.radar_window:
-            self.radar_window.present()
-            return
-
-        window = Gtk.Window(application=self, title="Radarr — подключение")
-        self.radar_window = window
-        window.set_default_size(620, 600)
-        window.set_resizable(True)
-        window.set_transient_for(self.window)
-        window.set_modal(False)
-        window.connect("close-request", self._close_radar_window)
-
-        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        panel.set_margin_top(20)
-        panel.set_margin_bottom(20)
-        panel.set_margin_start(20)
-        panel.set_margin_end(20)
-        # Keep the Radarr window usable on short laptop screens: the entire
-        # form scrolls vertically instead of hiding controls below the screen.
-        panel.set_hexpand(True)
-        panel.set_vexpand(False)
-        content_scroll = Gtk.ScrolledWindow()
-        content_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        content_scroll.set_child(panel)
-        window.set_child(content_scroll)
-
-        title = Gtk.Label(label="Radarr")
-        title.add_css_class("title-1")
-        title.set_halign(Gtk.Align.START)
-        panel.append(title)
-        hint = Gtk.Label(label=_("Radarr — менеджер фильмов. Для подключения нужен API-ключ, а не отдельная регистрация. Адрес и ключ можно сохранить для следующих запусков."))
-        hint.set_wrap(True)
-        hint.set_halign(Gtk.Align.START)
-        panel.append(hint)
-
-        panel.append(Gtk.Label(label=_("Адрес сервера"), xalign=0))
-        self.radar_address_entry = Gtk.Entry()
-        self.radar_address_entry.set_placeholder_text("http://192.168.100.16:7878")
-        self.radar_address_entry.set_text(self.radar_server_address)
-        self.radar_address_entry.set_hexpand(True)
-        self.radar_address_entry.connect("changed", self._radar_address_changed)
-        panel.append(self.radar_address_entry)
-
-
-        self.radar_status = Gtk.Label(label=_("Адрес ещё не проверен."))
-        self.radar_status.set_wrap(True)
-        self.radar_status.set_halign(Gtk.Align.START)
-        panel.append(self.radar_status)
-        panel.append(Gtk.Separator())
-
-        panel.append(Gtk.Label(label=_("API-ключ Radarr"), xalign=0))
-        self.radar_api_key_entry = Gtk.PasswordEntry()
-        self.radar_api_key_entry.set_show_peek_icon(True)
-        self.radar_api_key_entry.set_hexpand(True)
-        self.radar_api_key_entry.set_text(self.radar_api_key)
-        self.radar_api_key_entry.connect("changed", self._radar_api_key_changed)
-        panel.append(self.radar_api_key_entry)
-        check = Gtk.Button(label=_("Проверить API и подключиться"))
-        check.connect("clicked", self._radar_check_connection)
-        panel.append(check)
-        note = Gtk.Label(label=_("API-ключ находится в Radarr: Settings → General → Security → API Key. Ключ хранится в локальном файле настроек с правами доступа только для владельца."))
-        note.set_wrap(True)
-        note.set_halign(Gtk.Align.START)
-        note.add_css_class("dim-label")
-        panel.append(note)
-
-        panel.append(Gtk.Separator())
-        search_title = Gtk.Label(label=_("Найти новый фильм"))
-        search_title.add_css_class("title-2")
-        search_title.set_halign(Gtk.Align.START)
-        panel.append(search_title)
-        search_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.radar_catalog_search = Gtk.SearchEntry()
-        self.radar_catalog_search.set_placeholder_text(_("Название фильма…"))
-        self.radar_catalog_search.set_hexpand(True)
-        self.radar_catalog_search.connect("activate", self._radar_search_catalog)
-        search_box.append(self.radar_catalog_search)
-        search_button = Gtk.Button(label=_("Найти"))
-        search_button.connect("clicked", self._radar_search_catalog)
-        search_box.append(search_button)
-        panel.append(search_box)
-        self.radar_catalog_status = Gtk.Label(label=_("Введи название фильма для поиска."))
-        self.radar_catalog_status.set_wrap(True)
-        self.radar_catalog_status.set_halign(Gtk.Align.START)
-        panel.append(self.radar_catalog_status)
-        catalog_scroll = Gtk.ScrolledWindow()
-        catalog_scroll.set_min_content_height(130)
-        self.radar_catalog_list = Gtk.ListBox()
-        self.radar_catalog_list.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.radar_catalog_list.add_css_class("boxed-list")
-        catalog_scroll.set_child(self.radar_catalog_list)
-        panel.append(catalog_scroll)
-
-        panel.append(Gtk.Separator())
-        movies_title = Gtk.Label(label=_("Фильмы на сервере"))
-        movies_title.add_css_class("title-2")
-        movies_title.set_halign(Gtk.Align.START)
-        panel.append(movies_title)
-
-        self.radar_movie_search = Gtk.SearchEntry()
-        self.radar_movie_search.set_placeholder_text(_("Поиск фильма по названию…"))
-        self.radar_movie_search.connect("search-changed", self._radar_filter_movies)
-        panel.append(self.radar_movie_search)
-
-        movie_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.radar_movies_button = Gtk.Button(label=_("Загрузить видеотеку"))
-        self.radar_movies_button.connect("clicked", self._radar_load_movies)
-        movie_actions.append(self.radar_movies_button)
-        panel.append(movie_actions)
-
-        self.radar_movies_status = Gtk.Label(label=_("Сначала проверь подключение к Radarr."))
-        self.radar_movies_status.set_wrap(True)
-        self.radar_movies_status.set_halign(Gtk.Align.START)
-        panel.append(self.radar_movies_status)
-
-        movie_scroll = Gtk.ScrolledWindow()
-        movie_scroll.set_vexpand(True)
-        movie_scroll.set_min_content_height(180)
-        self.radar_movies_list = Gtk.ListBox()
-        self.radar_movies_list.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.radar_movies_list.add_css_class("boxed-list")
-        movie_scroll.set_child(self.radar_movies_list)
-        panel.append(movie_scroll)
-        self._radar_movies = []
-        window.present()
+        """Open the user's own Radarr web interface in the default browser."""
+        address = (self.radar_server_address or "http://192.168.100.16:7878").strip()
+        if not address.startswith(("http://", "https://")):
+            address = "http://" + address
+        try:
+            Gio.AppInfo.launch_default_for_uri(address)
+        except GLib.Error as exc:
+            dialog = Gtk.AlertDialog()
+            dialog.set_message(_("Не удалось открыть Radarr в браузере"))
+            dialog.set_detail(str(exc))
+            dialog.show(self.window)
 
     def _close_radar_window(self, window):
         self.radar_server_address = self.radar_address_entry.get_text().strip()
