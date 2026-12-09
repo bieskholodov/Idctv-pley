@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y dpkg-dev
-          ./packaging/build-deb.sh
+          bash ./packaging/build-deb.sh
 
       - name: Upload Debian package
         uses: actions/upload-artifact@v6
