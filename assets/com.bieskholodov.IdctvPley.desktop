@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=IDC TV Player
+Comment=IPTV player with audio and DLNA controls
+Exec=idctv-pley
+Icon=com.bieskholodov.IdctvPley
+Terminal=false
+Type=Application
+Categories=AudioVideo;Video;TV;
+StartupNotify=true
