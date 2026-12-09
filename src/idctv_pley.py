@@ -297,37 +297,24 @@ class IdcTvPley(Gtk.Application):
         self.video_area.add_overlay(self.video_placeholder)
         right.append(self.video_area)
 
-        # Channel information panel directly above the video surface.
-        self.channel_info = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        self.channel_info.add_css_class("card")
-        self.channel_info.set_margin_bottom(2)
-        self.channel_info.set_margin_top(2)
-        self.channel_info.set_margin_start(4)
-        self.channel_info.set_margin_end(4)
+        # Compact channel strip above the player: logo + channel/video name only.
+        self.channel_info = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.channel_info.set_margin_bottom(0)
+        self.channel_info.set_margin_top(0)
+        self.channel_info.set_margin_start(2)
+        self.channel_info.set_margin_end(2)
         self.channel_info_logo = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
-        self.channel_info_logo.set_pixel_size(64)
-        self.channel_info_logo.set_size_request(96, 72)
+        self.channel_info_logo.set_pixel_size(36)
+        self.channel_info_logo.set_size_request(44, 36)
         self.channel_info_logo.set_valign(Gtk.Align.CENTER)
         self.channel_info.append(self.channel_info_logo)
-        channel_info_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        channel_info_text.set_hexpand(True)
         self.channel_info_title = Gtk.Label(label=_("Канал не выбран"))
-        self.channel_info_title.add_css_class("title-2")
+        self.channel_info_title.add_css_class("title-3")
         self.channel_info_title.set_halign(Gtk.Align.START)
-        self.channel_info_title.set_wrap(True)
+        self.channel_info_title.set_hexpand(True)
+        self.channel_info_title.set_ellipsize(3)
         self.channel_info_title.set_xalign(0)
-        self.channel_info_description = Gtk.Label(label=_("Выберите канал, чтобы увидеть информацию."))
-        self.channel_info_description.set_halign(Gtk.Align.START)
-        self.channel_info_description.set_wrap(True)
-        self.channel_info_description.set_xalign(0)
-        self.channel_info_group = Gtk.Label(label="")
-        self.channel_info_group.add_css_class("dim-label")
-        self.channel_info_group.set_halign(Gtk.Align.START)
-        self.channel_info_group.set_xalign(0)
-        channel_info_text.append(self.channel_info_title)
-        channel_info_text.append(self.channel_info_description)
-        channel_info_text.append(self.channel_info_group)
-        self.channel_info.append(channel_info_text)
+        self.channel_info.append(self.channel_info_title)
         right.append(self.channel_info)
 
         # Restore the saved sidebar visibility after widgets have been created.
@@ -883,18 +870,11 @@ class IdcTvPley(Gtk.Application):
 
     def _update_channel_info(self, channel):
         self.channel_info_title.set_text(channel.name)
-        description = getattr(channel, "description", "") or _("Описание канала не указано в плейлисте.")
-        extra = []
-        if getattr(channel, "genre", ""):
-            extra.append(_("Жанр: ") + channel.genre)
-        if getattr(channel, "length_minutes", ""):
-            extra.append(_("Продолжительность: ") + str(channel.length_minutes) + _(" мин."))
-        if extra:
-            description = " · ".join(extra) + "\n" + description
-        self.channel_info_description.set_text(description)
-        self.channel_info_group.set_text(_("Группа: ") + (channel.group or _("Без категории")))
+        # Restore the fallback icon immediately, then load the channel logo
+        # asynchronously. Missing artwork must never leave this area blank.
         self.channel_info_logo.set_from_icon_name("video-x-generic-symbolic")
-        self.channel_info_logo.set_pixel_size(64)
+        self.channel_info_logo.set_pixel_size(36)
+        self._load_channel_logo(channel, self.channel_info_logo)
 
     def _load_channel_logo(self, channel, image):
         """Fetch and decode logos off the GTK thread with a small worker pool."""
