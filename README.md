@@ -7,6 +7,7 @@ The application is designed for desktop use, with a channel list, grouped playli
 ## Features
 
 - **M3U/M3U8 playlists** — load a playlist and browse its channels.
+- **Local video library** — add one or more folders, recursively scan common video formats, search by filename/folder, and play local files in the embedded player. Folder choices and recently played video order are saved between launches.
 - **Channel groups** — channels are organized by playlist groups; groups can be collapsed and expanded.
 - **Search and favorites** — find channels and keep favorites easy to access.
 - **Channel logos and names** — display channel logos and emphasize channel names in the list.
