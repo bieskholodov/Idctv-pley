@@ -40,13 +40,13 @@ sudo apt-get install -y dpkg-dev
 The package is created at:
 
 ```text
-dist/idctv-pley_0.3.2_all.deb
+dist/idctv-pley_0.3.3_all.deb
 ```
 
 ## Install
 
 ```bash
-sudo apt install ./dist/idctv-pley_0.3.2_all.deb
+sudo apt install ./dist/idctv-pley_0.3.3_all.deb
 ```
 
 Runtime dependencies are declared in `packaging/debian/control`.
