@@ -539,9 +539,14 @@ class IdcTvPley(Gtk.Application):
             grouped.setdefault(group_name, []).append(channel)
 
         available_groups = list(grouped)
+        # Keep saved groups even when search/favorites temporarily hide them.
         ordered_groups = [name for name in self.group_order if name in grouped]
-        ordered_groups.extend(sorted((name for name in available_groups if name not in ordered_groups), key=str.casefold))
-        self.group_order = ordered_groups
+        new_groups = sorted((name for name in available_groups if name not in self.group_order), key=str.casefold)
+        ordered_groups.extend(name for name in available_groups if name not in ordered_groups and name not in new_groups)
+        ordered_groups.extend(new_groups)
+        self.group_order.extend(name for name in new_groups if name not in self.group_order)
+        if new_groups:
+            self._save_state()
 
         for group_name in ordered_groups:
             channels = grouped[group_name]
