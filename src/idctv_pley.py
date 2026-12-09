@@ -1627,21 +1627,37 @@ class IdcTvPley(Gtk.Application):
         if selected == Gtk.INVALID_LIST_POSITION:
             return
         try:
-            # Do not set current-text=-1 for "off": -1 means automatic
-            # selection and can reactivate the default (often English) track.
-            flags = self.player_pipeline.get_property("flags")
+            # Log the actual playbin state so subtitle behavior can be diagnosed.
+            flags_before = self.player_pipeline.get_property("flags")
+            text_before = self.player_pipeline.get_property("current-text")
             if selected == 0:
+                # Keep the current-text index unchanged: -1 means automatic.
                 self.player_pipeline.set_property(
-                    "flags", flags & ~Gst.PlayFlags.TEXT
+                    "flags", flags_before & ~Gst.PlayFlags.TEXT
                 )
             else:
-                # Restore text rendering, then select the exact requested track.
-                self.player_pipeline.set_property(
-                    "flags", flags | Gst.PlayFlags.TEXT
-                )
                 self.player_pipeline.set_property(
                     "current-text", selected - 1
                 )
+                self.player_pipeline.set_property(
+                    "flags", flags_before | Gst.PlayFlags.TEXT
+                )
+            flags_after = self.player_pipeline.get_property("flags")
+            text_after = self.player_pipeline.get_property("current-text")
+            print(
+                "[IDCTV-SUBTITLE] selected=%s n-text=%s current-text=%s->%s "
+                "flags=%s->%s text-enabled=%s"
+                % (
+                    selected,
+                    self.player_pipeline.get_property("n-text"),
+                    text_before,
+                    text_after,
+                    int(flags_before),
+                    int(flags_after),
+                    bool(flags_after & Gst.PlayFlags.TEXT),
+                ),
+                flush=True,
+            )
         except (TypeError, AttributeError, ValueError, GLib.Error) as exc:
             self.status.set_text(_("Не удалось изменить дорожку субтитров: %s") % exc)
 
