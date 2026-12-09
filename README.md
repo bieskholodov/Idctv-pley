@@ -7,7 +7,8 @@ The application is designed for desktop use, with a channel list, grouped playli
 ## Features
 
 - **M3U/M3U8 playlists** — load a playlist and browse its channels.
-- **Local video library** — add one or more folders, recursively scan common video formats, search by filename/folder, and play local files in the embedded player. Folder choices and recently played video order are saved between launches.
+- **Local video library** — add one or more folders, recursively scan common video formats, search by filename/folder, and play local files in the embedded player. Video cover thumbnails are generated from frames and cached locally; folder choices and recently played video order are saved between launches.
+- **Video playback controls** — pause/resume, seek through files with a timeline and elapsed/total time, and resume local videos from the saved position.
 - **Channel groups** — channels are organized by playlist groups; groups can be collapsed and expanded.
 - **Search and favorites** — find channels and keep favorites easy to access.
 - **Channel logos and names** — display channel logos and emphasize channel names in the list.
@@ -25,6 +26,7 @@ The application is designed for desktop use, with a channel list, grouped playli
 - Debian 13 or a compatible Debian-based Linux distribution
 - GNOME desktop
 - Python 3 and GTK 4 / GStreamer runtime dependencies listed in `packaging/debian/control`
+- `ffmpeg` for generating video cover thumbnails
 - `dpkg-dev` to build the Debian package
 
 ## Build a Debian package locally
