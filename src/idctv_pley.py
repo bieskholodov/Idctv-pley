@@ -1257,6 +1257,19 @@ class IdcTvPley(Gtk.Application):
         channel = candidates[index]
         self.current_channel = channel
         row = getattr(self, "_channel_rows", {}).get(channel.url)
+        if row is None and self.view_mode == "videos":
+            # Video rows are not stored in _channel_rows; locate the actual
+            # Gtk.ListBoxRow so play_selected() doesn't reuse the old selection.
+            index = 0
+            while True:
+                candidate_row = self.channel_list.get_row_at_index(index)
+                if candidate_row is None:
+                    break
+                candidate = getattr(candidate_row, "channel", None)
+                if candidate and candidate.url == channel.url:
+                    row = candidate_row
+                    break
+                index += 1
         if row:
             row.set_visible(True)
             self.channel_list.select_row(row)
