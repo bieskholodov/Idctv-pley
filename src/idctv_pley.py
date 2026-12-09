@@ -330,6 +330,13 @@ class IdcTvPley(Gtk.Application):
         self.is_fullscreen = False
         self.fullscreen_window = None
         self.fullscreen_parent = right
+        # Keep the player's original layout slot occupied while the video is
+        # shown in a separate fullscreen window. This prevents the controls
+        # from being reallocated into the video area's space on return.
+        self.video_layout_slot = Gtk.Box()
+        self.video_layout_slot.set_hexpand(True)
+        self.video_layout_slot.set_vexpand(True)
+        self.video_layout_slot.set_size_request(240, 135)
         video_click = Gtk.GestureClick.new()
         video_click.set_button(1)
         video_click.connect("pressed", self._video_clicked)
@@ -1297,7 +1304,8 @@ class IdcTvPley(Gtk.Application):
 
         # A GTK widget can have only one parent: move the video surface out of
         # the main layout instead of fullscreening the whole application.
-        if self.fullscreen_parent:
+        if self.fullscreen_parent and self.video_area.get_parent() is self.fullscreen_parent:
+            self.fullscreen_parent.insert_child_after(self.video_layout_slot, self.channel_info)
             self.fullscreen_parent.remove(self.video_area)
         fullscreen_window = Gtk.Window(title="IDC TV Player — Полный экран")
         fullscreen_window.set_application(self)
@@ -1385,41 +1393,25 @@ class IdcTvPley(Gtk.Application):
         if not fullscreen_window:
             self.is_fullscreen = False
             return
-        # Detach the video before destroying the temporary fullscreen window,
-        # then put it back into the original player layout.
+        # Return the video into its reserved slot instead of appending it to
+        # the end of the VBox. The slot keeps the controls' allocation stable.
         fullscreen_window.set_child(None)
         self.video_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         self.fullscreen_window = None
         self.is_fullscreen = False
         fullscreen_window.destroy()
         if self.fullscreen_parent and self.video_area.get_parent() is None:
-            self.fullscreen_parent.append(self.video_area)
+            if self.video_layout_slot.get_parent() is self.fullscreen_parent:
+                self.fullscreen_parent.insert_child_after(self.video_area, self.channel_info)
+                self.fullscreen_parent.remove(self.video_layout_slot)
+            else:
+                self.fullscreen_parent.insert_child_after(self.video_area, self.channel_info)
         if self.window:
             self.window.present()
-        # Reparenting a vexpand widget between windows can leave GTK4 with stale
-        # vertical allocations for one frame. Restore sibling order and request a
-        # fresh layout only after GTK has processed the fullscreen-window teardown.
-        GLib.idle_add(self._restore_player_layout)
-
-    def _restore_player_layout(self):
-        if not self.fullscreen_parent:
-            return GLib.SOURCE_REMOVE
-        if self.video_area.get_parent() is self.fullscreen_parent:
-            self.fullscreen_parent.reorder_child_after(self.channel_info, None)
-            self.fullscreen_parent.reorder_child_after(self.video_area, self.channel_info)
-            self.fullscreen_parent.reorder_child_after(self.player_controls, self.video_area)
-            self.fullscreen_parent.reorder_child_after(self.seek_row, self.player_controls)
-            self.video_area.set_vexpand(True)
-            self.video_area.set_valign(Gtk.Align.FILL)
-            self.player_controls.set_vexpand(False)
-            self.player_controls.set_valign(Gtk.Align.START)
-            self.seek_row.set_vexpand(False)
-            self.seek_row.set_valign(Gtk.Align.START)
+            self.window.queue_resize()
+        if self.fullscreen_parent:
             self.fullscreen_parent.queue_resize()
-            if self.window:
-                self.window.queue_resize()
-                self.window.present()
-        return GLib.SOURCE_REMOVE
+        return
 
     def play_selected(self, _button=None):
         row = self.channel_list.get_selected_row()
