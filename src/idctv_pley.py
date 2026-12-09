@@ -532,14 +532,13 @@ class IdcTvPley(Gtk.Application):
                     os.chmod(webkit_data_dir, 0o700)
                 except OSError:
                     pass
-                self.radar_website_data_manager = WebKit.WebsiteDataManager(
-                    base_data_directory=str(webkit_data_dir),
-                    base_cache_directory=str(webkit_cache_dir),
+                # WebKitGTK 6 uses NetworkSession for persistent website data.
+                self.radar_network_session = WebKit.NetworkSession.new(
+                    str(webkit_data_dir), str(webkit_cache_dir)
                 )
-                self.radar_web_context = WebKit.WebContext.new_with_website_data_manager(
-                    self.radar_website_data_manager
+                self.radar_web_view = WebKit.WebView(
+                    network_session=self.radar_network_session
                 )
-                self.radar_web_view = WebKit.WebView.new_with_context(self.radar_web_context)
                 self.radar_web_view.set_hexpand(True)
                 self.radar_web_view.set_vexpand(True)
                 self.radar_web_view.load_uri(address)
