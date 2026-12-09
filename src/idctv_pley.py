@@ -1627,11 +1627,20 @@ class IdcTvPley(Gtk.Application):
         if selected == Gtk.INVALID_LIST_POSITION:
             return
         try:
-            # playbin supports current-text; text-overlay is not a playbin property.
-            # -1 disables subtitle selection, while non-negative values select a track.
-            self.player_pipeline.set_property(
-                "current-text", -1 if selected == 0 else selected - 1
-            )
+            # current-text=-1 means automatic selection, not "off".
+            # Disable subtitle rendering via playbin's TEXT flag instead.
+            flags = self.player_pipeline.get_property("flags")
+            if selected == 0:
+                self.player_pipeline.set_property(
+                    "flags", flags & ~Gst.PlayFlags.TEXT
+                )
+            else:
+                self.player_pipeline.set_property(
+                    "current-text", selected - 1
+                )
+                self.player_pipeline.set_property(
+                    "flags", flags | Gst.PlayFlags.TEXT
+                )
         except (TypeError, AttributeError, ValueError, GLib.Error) as exc:
             self.status.set_text(_("Не удалось изменить дорожку субтитров: %s") % exc)
 
