@@ -123,6 +123,13 @@ class IdcTvPley(Gtk.Application):
         main_key_controller = Gtk.EventControllerKey.new()
         main_key_controller.connect("key-pressed", self._player_key_pressed)
         self.window.add_controller(main_key_controller)
+
+        # Mouse side buttons (Back/Forward, usually buttons 8/9 on Linux)
+        # also switch channels in the normal application window.
+        main_mouse_buttons = Gtk.GestureClick.new()
+        main_mouse_buttons.set_button(0)
+        main_mouse_buttons.connect("pressed", self._fullscreen_mouse_button_pressed)
+        self.window.add_controller(main_mouse_buttons)
         self.window.set_size_request(900, 560)
         self.window.set_resizable(True)
         self.window.connect("close-request", self._main_close_requested)
