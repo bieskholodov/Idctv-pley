@@ -473,7 +473,6 @@ class IdcTvPley(Gtk.Application):
         if response != Gtk.ResponseType.ACCEPT:
             return
 
-        removed_urls = {channel.url for channel in self.channels}
         self.stop_player()
         self.current_channel = None
         self.channels = []
@@ -481,18 +480,24 @@ class IdcTvPley(Gtk.Application):
         self.playlist_source = ""
         self.playlist_title = ""
 
-        # Сортировка и раскрытие групп относятся к удаляемому плейлисту.
-        # Не переносим их на следующий плейлист.
+        # Полный сброс пользовательских данных к настройкам по умолчанию.
+        self.favorites = set()
+        self.recent = []
+        self.recent_channels = []
         self.group_order = []
         self._group_expanded = {}
-
-        self.favorites.difference_update(removed_urls)
-        self.recent = [url for url in self.recent if url not in removed_urls]
-        self.recent_channels = [
-            item for item in self.recent_channels if item.get("url") not in removed_urls
-        ]
+        self.view_mode = "all"
+        self.sidebar_visible = True
+        self.saved_renderer_location = ""
+        self.saved_renderer_udn = ""
+        self.saved_renderer_name = ""
+        self.sync_volume = True
 
         self.playlist_label.set_text(_("Плейлист не загружен"))
+        if hasattr(self, "sidebar"):
+            self.sidebar.set_visible(True)
+        if hasattr(self, "sidebar_toggle_button"):
+            self.sidebar_toggle_button.set_tooltip_text(_("Скрыть боковое меню"))
         if hasattr(self, "video_title"):
             self.video_title.set_text(_("Нет выбранного канала"))
         if hasattr(self, "video_hint"):
