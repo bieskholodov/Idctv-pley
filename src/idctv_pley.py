@@ -362,6 +362,22 @@ class IdcTvPley(Gtk.Application):
         fullscreen.set_tooltip_text("Двойной щелчок по видео также включает и выключает полный экран")
         fullscreen.connect("clicked", lambda _b: self.toggle_fullscreen())
         controls.attach(fullscreen, 2, 1, 1, 1)
+
+        # Audio and subtitle track selectors for files/streams that expose
+        # multiple tracks through GStreamer's playbin.
+        self._updating_track_controls = False
+        self._audio_track_count = 0
+        self._subtitle_track_count = 0
+        self.audio_track_dropdown = Gtk.DropDown.new_from_strings([_("Аудио: авто")])
+        self.audio_track_dropdown.set_hexpand(True)
+        self.audio_track_dropdown.set_tooltip_text(_("Выбрать звуковую дорожку"))
+        self.audio_track_dropdown.connect("notify::selected", self._audio_track_selected)
+        self.subtitle_track_dropdown = Gtk.DropDown.new_from_strings([_("Субтитры: выкл.")])
+        self.subtitle_track_dropdown.set_hexpand(True)
+        self.subtitle_track_dropdown.set_tooltip_text(_("Выбрать субтитры или отключить их"))
+        self.subtitle_track_dropdown.connect("notify::selected", self._subtitle_track_selected)
+        controls.attach(self.audio_track_dropdown, 0, 2, 1, 1)
+        controls.attach(self.subtitle_track_dropdown, 1, 2, 2, 1)
         self.seek_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.seek_current_label = Gtk.Label(label="00:00")
         self.seek_current_label.set_width_chars(6)
@@ -1419,6 +1435,9 @@ class IdcTvPley(Gtk.Application):
             self._updating_seek = False
             self.seek_current_label.set_text("00:00")
             self.seek_duration_label.set_text("--:--")
+            self._audio_track_count = -1
+            self._subtitle_track_count = -1
+            GLib.timeout_add(700, self._refresh_track_controls)
             GLib.timeout_add(500, self._update_playback_position)
             if channel.url.startswith("file://"):
                 resume = self.video_positions.get(channel.url, 0)
@@ -1431,6 +1450,60 @@ class IdcTvPley(Gtk.Application):
             self.video_title.set_text(channel.name)
             self.video_hint.set_text(str(exc))
             self.status.set_text(f"Не удалось запустить поток: {exc}")
+
+    def _audio_track_selected(self, dropdown, _pspec):
+        if self._updating_track_controls or not self.player_pipeline:
+            return
+        selected = dropdown.get_selected()
+        if selected != Gtk.INVALID_LIST_POSITION and selected < self._audio_track_count:
+            try:
+                self.player_pipeline.set_property("current-audio", selected)
+            except (TypeError, AttributeError):
+                pass
+
+    def _subtitle_track_selected(self, dropdown, _pspec):
+        if self._updating_track_controls or not self.player_pipeline:
+            return
+        selected = dropdown.get_selected()
+        try:
+            # Dropdown index 0 means subtitles disabled; text tracks are
+            # exposed by playbin starting at index 0 after that entry.
+            self.player_pipeline.set_property("current-text", selected - 1)
+        except (TypeError, AttributeError):
+            pass
+
+    def _refresh_track_controls(self):
+        pipeline = self.player_pipeline
+        if not pipeline:
+            return True
+        try:
+            audio_count = int(pipeline.get_property("n-audio"))
+            text_count = int(pipeline.get_property("n-text"))
+        except (TypeError, AttributeError, ValueError):
+            return True
+        if audio_count != self._audio_track_count or text_count != self._subtitle_track_count:
+            self._audio_track_count = audio_count
+            self._subtitle_track_count = text_count
+            audio_labels = [_("Аудио: дорожка %d") % (i + 1) for i in range(audio_count)]
+            if not audio_labels:
+                audio_labels = [_("Аудио: нет дорожек")]
+            subtitle_labels = [_("Субтитры: выкл.")]
+            subtitle_labels.extend([_("Субтитры: дорожка %d") % (i + 1) for i in range(text_count)])
+            self._updating_track_controls = True
+            audio_model = self.audio_track_dropdown.get_model()
+            audio_model.splice(0, audio_model.get_n_items(), audio_labels)
+            subtitle_model = self.subtitle_track_dropdown.get_model()
+            subtitle_model.splice(0, subtitle_model.get_n_items(), subtitle_labels)
+            try:
+                current_audio = int(pipeline.get_property("current-audio"))
+                if 0 <= current_audio < audio_count:
+                    self.audio_track_dropdown.set_selected(current_audio)
+                current_text = int(pipeline.get_property("current-text"))
+                self.subtitle_track_dropdown.set_selected(current_text + 1 if 0 <= current_text < text_count else 0)
+            except (TypeError, AttributeError, ValueError):
+                self.subtitle_track_dropdown.set_selected(0)
+            self._updating_track_controls = False
+        return True
 
     def _seek_value_changed(self, scale):
         # Let Gtk.Scale manage pointer dragging. Gtk.GestureClick is cancelled
