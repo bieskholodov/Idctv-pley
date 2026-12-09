@@ -371,10 +371,6 @@ class IdcTvPley(Gtk.Application):
         self.seek_scale.set_hexpand(True)
         self.seek_scale.set_sensitive(False)
         self.seek_scale.connect("value-changed", self._seek_value_changed)
-        seek_gesture = Gtk.GestureClick.new()
-        seek_gesture.connect("pressed", self._seek_drag_begin)
-        seek_gesture.connect("released", self._seek_drag_end)
-        self.seek_scale.add_controller(seek_gesture)
         self.seek_duration_label = Gtk.Label(label="--:--")
         self.seek_duration_label.set_width_chars(6)
         self.seek_row.append(self.seek_current_label)
@@ -1375,24 +1371,31 @@ class IdcTvPley(Gtk.Application):
             self.video_hint.set_text(str(exc))
             self.status.set_text(f"Не удалось запустить поток: {exc}")
 
-    def _seek_drag_begin(self, *_args):
-        self._seek_dragging = True
-
-    def _seek_drag_end(self, *_args):
-        self._seek_dragging = False
-        self._seek_value_changed(self.seek_scale)
-
     def _seek_value_changed(self, scale):
-        if self._updating_seek or not self.player_pipeline or self._seek_dragging:
+        # Let Gtk.Scale manage pointer dragging. Gtk.GestureClick is cancelled
+        # when the pointer moves, which could leave the old drag flag stuck.
+        if self._updating_seek or not self.player_pipeline:
             return
+        target_ns = int(scale.get_value() * Gst.SECOND)
         try:
-            self.player_pipeline.seek_simple(
+            self.player_pipeline.seek(
+                1.0,
                 Gst.Format.TIME,
                 Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT,
-                int(scale.get_value() * Gst.SECOND),
+                Gst.SeekType.SET,
+                target_ns,
+                Gst.SeekType.NONE,
+                -1,
             )
         except Exception:
-            pass
+            try:
+                self.player_pipeline.seek_simple(
+                    Gst.Format.TIME,
+                    Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT,
+                    target_ns,
+                )
+            except Exception:
+                pass
 
     @staticmethod
     def _format_time(seconds):
