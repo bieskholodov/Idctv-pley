@@ -1624,16 +1624,19 @@ class IdcTvPley(Gtk.Application):
         if self._updating_track_controls or not self.player_pipeline:
             return
         selected = dropdown.get_selected()
+        if selected == Gtk.INVALID_LIST_POSITION:
+            return
         try:
-            if selected == 0 or selected == Gtk.INVALID_LIST_POSITION:
-                # playbin uses -1 to disable the selected text stream.
+            if selected == 0:
+                # Disable only the text stream; do not change playback state.
                 self.player_pipeline.set_property("current-text", -1)
                 self.player_pipeline.set_property("text-overlay", False)
             else:
-                self.player_pipeline.set_property("text-overlay", True)
+                # Select the requested stream before enabling its overlay.
                 self.player_pipeline.set_property("current-text", selected - 1)
-        except (TypeError, AttributeError, ValueError):
-            pass
+                self.player_pipeline.set_property("text-overlay", True)
+        except (TypeError, AttributeError, ValueError, GLib.Error) as exc:
+            self.status.set_text(_("Не удалось изменить дорожку субтитров: %s") % exc)
 
     def _subtitle_track_label(self, pipeline, index):
         label = _("Субтитры: дорожка %d") % (index + 1)
