@@ -544,9 +544,9 @@ class IdcTvPley(Gtk.Application):
         self.window.present()
 
     def open_radar_settings(self, _button=None):
-        """Show the Radarr server URL and API key settings."""
-        dialog = Gtk.Dialog(title=_("Настройки подключения Radarr"), transient_for=self.window, modal=True)
-        dialog.set_default_size(520, 220)
+        """Show only the Radarr server address setting."""
+        dialog = Gtk.Dialog(title=_("Адрес сервера Radarr"), transient_for=self.window, modal=True)
+        dialog.set_default_size(520, 140)
         dialog.add_button(_("Отмена"), Gtk.ResponseType.CANCEL)
         dialog.add_button(_("Сохранить"), Gtk.ResponseType.ACCEPT)
         content = dialog.get_content_area()
@@ -556,7 +556,7 @@ class IdcTvPley(Gtk.Application):
         content.set_margin_start(14)
         content.set_margin_end(14)
 
-        address_label = Gtk.Label(label=_("Адрес сервера Radarr"))
+        address_label = Gtk.Label(label=_("Адрес сервера"))
         address_label.set_halign(Gtk.Align.START)
         content.append(address_label)
         address_entry = Gtk.Entry()
@@ -565,51 +565,24 @@ class IdcTvPley(Gtk.Application):
         address_entry.set_hexpand(True)
         content.append(address_entry)
 
-        key_label = Gtk.Label(label=_("API-ключ (Radarr → Settings → General → Security)"))
-        key_label.set_halign(Gtk.Align.START)
-        content.append(key_label)
-        key_entry = Gtk.Entry()
-        key_entry.set_visibility(False)
-        key_entry.set_placeholder_text(_("Вставьте API-ключ Radarr"))
-        key_entry.set_text(self.radar_api_key or "")
-        key_entry.set_hexpand(True)
-        content.append(key_entry)
-
-        status = Gtk.Label(label=_("Укажите адрес и API-ключ. Нажмите «Проверить», чтобы проверить соединение."))
-        status.set_wrap(True)
-        status.set_halign(Gtk.Align.START)
-        content.append(status)
-        check_button = Gtk.Button(label=_("Проверить соединение"))
-        content.append(check_button)
-
-        # Existing API test worker updates these fields while this dialog is open.
-        self.radar_window = dialog
-        self.radar_status = status
-        self.radar_address_entry = address_entry
-        self.radar_api_key_entry = key_entry
-        check_button.connect("clicked", self._radar_check_connection)
-        dialog.connect("response", self._radar_settings_response, address_entry, key_entry)
+        dialog.connect("response", self._radar_settings_response, address_entry)
         dialog.present()
 
-    def _radar_settings_response(self, dialog, response, address_entry, key_entry):
+    def _radar_settings_response(self, dialog, response, address_entry):
         if response == Gtk.ResponseType.ACCEPT:
             address = address_entry.get_text().strip().rstrip("/")
             if not address:
-                self.radar_status.set_text(_("Укажите адрес сервера Radarr."))
                 return
             if not re.match(r"^https?://", address, re.I):
                 address = "http://" + address
             if not urlparse(address).netloc:
-                self.radar_status.set_text(_("Некорректный адрес. Пример: http://192.168.100.16:7878"))
                 return
             self.radar_server_address = address
-            self.radar_api_key = key_entry.get_text().strip()
             self._save_state()
             if hasattr(self, "radar_address_label"):
                 self.radar_address_label.set_text(address)
             if WebKit is not None and hasattr(self, "radar_web_view"):
                 self.radar_web_view.load_uri(address)
-        self.radar_window = None
         dialog.destroy()
 
     def _close_radar_window(self, window):
