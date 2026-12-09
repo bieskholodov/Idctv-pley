@@ -1572,11 +1572,6 @@ class IdcTvPley(Gtk.Application):
                 raise RuntimeError("Не найден GStreamer playbin или gtk4paintablesink. Установите gstreamer1.0-gtk4.")
             pipeline.set_property("video-sink", sink)
             pipeline.set_property("uri", channel.url)
-            # Never show subtitles automatically: playbin can auto-select a text
-            # stream when playback starts, so disable overlay and text stream first.
-            pipeline.set_property("text-overlay", False)
-            pipeline.set_property("current-text", -1)
-            self._subtitle_default_applied = False
             bus = pipeline.get_bus()
             bus.add_signal_watch()
             bus.connect("message", self._on_player_message)
@@ -1637,7 +1632,7 @@ class IdcTvPley(Gtk.Application):
             else:
                 self.player_pipeline.set_property("text-overlay", True)
                 self.player_pipeline.set_property("current-text", selected - 1)
-        except (TypeError, AttributeError, ValueError, GLib.Error):
+        except (TypeError, AttributeError, ValueError):
             pass
 
     def _subtitle_track_label(self, pipeline, index):
@@ -1670,15 +1665,6 @@ class IdcTvPley(Gtk.Application):
         except (TypeError, AttributeError, ValueError):
             return True
         if audio_count != self._audio_track_count or text_count != self._subtitle_track_count:
-            # Re-assert the default after playbin discovers embedded subtitle
-            # streams; some demuxers auto-select a stream during discovery.
-            if not getattr(self, "_subtitle_default_applied", False):
-                try:
-                    pipeline.set_property("text-overlay", False)
-                    pipeline.set_property("current-text", -1)
-                except (TypeError, AttributeError, ValueError, GLib.Error):
-                    pass
-                self._subtitle_default_applied = True
             self._audio_track_count = audio_count
             self._subtitle_track_count = text_count
             audio_labels = []
