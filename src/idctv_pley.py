@@ -358,14 +358,14 @@ class IdcTvPley(Gtk.Application):
         favorite = Gtk.Button(label=_("☆ Избранное"))
         favorite.connect("clicked", self.toggle_favorite)
         controls.attach(favorite, 2, 0, 1, 1)
-        previous = Gtk.Button(label=_("⏮ Назад"))
-        previous.set_tooltip_text(_("Переключить на предыдущий канал"))
-        previous.connect("clicked", lambda _b: self.play_adjacent_channel(-1))
-        controls.attach(previous, 0, 1, 1, 1)
-        next_button = Gtk.Button(label=_("Вперёд ⏭"))
-        next_button.set_tooltip_text(_("Переключить на следующий канал"))
-        next_button.connect("clicked", lambda _b: self.play_adjacent_channel(1))
-        controls.attach(next_button, 1, 1, 1, 1)
+        self.previous_button = Gtk.Button(label=_("⏮ Пред. канал"))
+        self.previous_button.set_tooltip_text(_("Включить предыдущий канал из текущего списка"))
+        self.previous_button.connect("clicked", lambda _b: self.play_adjacent_channel(-1))
+        controls.attach(self.previous_button, 0, 1, 1, 1)
+        self.next_button = Gtk.Button(label=_("След. канал ⏭"))
+        self.next_button.set_tooltip_text(_("Включить следующий канал из текущего списка"))
+        self.next_button.connect("clicked", lambda _b: self.play_adjacent_channel(1))
+        controls.attach(self.next_button, 1, 1, 1, 1)
         fullscreen = Gtk.Button(label=_("⛶ Полный экран"))
         fullscreen.set_tooltip_text("Двойной щелчок по видео также включает и выключает полный экран")
         fullscreen.connect("clicked", lambda _b: self.toggle_fullscreen())
@@ -498,6 +498,18 @@ class IdcTvPley(Gtk.Application):
             return
         self.view_mode = key if key in ("favorites", "recent", "videos") else "all"
         is_videos = self.view_mode == "videos"
+        # Make previous/next semantics explicit: in the library they switch videos,
+        # elsewhere they switch channels. These buttons do not rewind the current file.
+        if is_videos:
+            self.previous_button.set_label(_("⏮ Пред. видео"))
+            self.previous_button.set_tooltip_text(_("Запустить предыдущее видео в списке"))
+            self.next_button.set_label(_("След. видео ⏭"))
+            self.next_button.set_tooltip_text(_("Запустить следующее видео в списке"))
+        else:
+            self.previous_button.set_label(_("⏮ Пред. канал"))
+            self.previous_button.set_tooltip_text(_("Включить предыдущий канал из текущего списка"))
+            self.next_button.set_label(_("След. канал ⏭"))
+            self.next_button.set_tooltip_text(_("Включить следующий канал из текущего списка"))
         # Keep the header compact: show only actions relevant to the current view.
         self.import_button.set_visible(not is_videos)
         self.url_button.set_visible(not is_videos)
