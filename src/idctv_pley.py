@@ -867,7 +867,7 @@ class IdcTvPley(Gtk.Application):
         if getattr(channel, "length_minutes", ""):
             extra.append(_("Продолжительность: ") + str(channel.length_minutes) + _(" мин."))
         if extra:
-            description = " · ".join(extra) + "\\n" + description
+            description = " · ".join(extra) + "\n" + description
         self.channel_info_description.set_text(description)
         self.channel_info_group.set_text(_("Группа: ") + (channel.group or _("Без категории")))
         self.channel_info_logo.set_from_icon_name("video-x-generic-symbolic")
