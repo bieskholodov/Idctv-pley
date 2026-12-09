@@ -1,10 +1,10 @@
 Package: idctv-pley
-Version: 0.3.3
+Version: 0.3.4
 Section: video
 Priority: optional
 Architecture: all
 Maintainer: IDC TV Player contributors
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-gstreamer-1.0, gstreamer1.0-tools, gstreamer1.0-plugins-base, gstreamer1.0-gtk4, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, wireplumber
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-gstreamer-1.0, gstreamer1.0-tools, gstreamer1.0-plugins-base, gstreamer1.0-gtk4, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, ffmpeg, wireplumber
 Description: IPTV player with audio and DLNA discovery
  GTK desktop IPTV player for M3U playlists, embedded GStreamer playback and DLNA controls.
  Includes PipeWire volume controls and UPnP/DLNA renderer discovery.
