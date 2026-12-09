@@ -145,8 +145,11 @@ class IdcTvPley(Gtk.Application):
         main = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         outer.append(main)
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        sidebar.add_css_class("sidebar")
-        sidebar.set_size_request(130, -1)
+        # Keep navigation as a compact fixed-width column; otherwise some GTK themes
+        # let the sidebar consume a third of the window.
+        sidebar.set_size_request(190, -1)
+        sidebar.set_hexpand(False)
+        sidebar.set_halign(Gtk.Align.START)
         sidebar.set_margin_top(14)
         sidebar.set_margin_start(12)
         sidebar.set_margin_end(10)
