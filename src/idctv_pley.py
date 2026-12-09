@@ -956,19 +956,6 @@ class IdcTvPley(Gtk.Application):
             pass
         return GLib.SOURCE_REMOVE
 
-ailable logo should not prevent channel playback.
-                pass
-
-        threading.Thread(target=download_logo, daemon=True).start()
-
-    @staticmethod
-    def _set_logo_image(image, path):
-        try:
-            image.set_from_file(path)
-        except Exception:
-            pass
-        return GLib.SOURCE_REMOVE
-
     def _row_activated(self, _list, row):
         self.current_channel = getattr(row, "channel", None)
         self.play_selected()
