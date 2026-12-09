@@ -338,9 +338,9 @@ class IdcTvPley(Gtk.Application):
         controls.set_row_spacing(8)
         controls.set_column_homogeneous(True)
         controls.set_hexpand(True)
-        pause = Gtk.Button(label=_("Ⅱ Пауза"))
-        pause.connect("clicked", lambda _b: self.toggle_player_pause())
-        controls.attach(pause, 0, 0, 1, 1)
+        self.pause_button = Gtk.Button(label=_("Ⅱ Пауза"))
+        self.pause_button.connect("clicked", lambda _b: self.toggle_player_pause())
+        controls.attach(self.pause_button, 0, 0, 1, 1)
         stop = Gtk.Button(label=_("■ Стоп"))
         stop.connect("clicked", lambda _b: self.stop_player())
         controls.attach(stop, 1, 0, 1, 1)
@@ -367,6 +367,10 @@ class IdcTvPley(Gtk.Application):
         self.seek_scale.set_hexpand(True)
         self.seek_scale.set_sensitive(False)
         self.seek_scale.connect("value-changed", self._seek_value_changed)
+        seek_gesture = Gtk.GestureClick.new()
+        seek_gesture.connect("pressed", self._seek_drag_begin)
+        seek_gesture.connect("released", self._seek_drag_end)
+        self.seek_scale.add_controller(seek_gesture)
         self.seek_duration_label = Gtk.Label(label="--:--")
         self.seek_duration_label.set_width_chars(6)
         self.seek_row.append(self.seek_current_label)
@@ -1264,6 +1268,7 @@ class IdcTvPley(Gtk.Application):
                 self.video_picture.set_paintable(paintable)
             self.video_placeholder.set_visible(False)
             self.player_paused = False
+            self.pause_button.set_label(_("Ⅱ Пауза"))
             self.seek_scale.set_sensitive(False)
             self._updating_seek = True
             self.seek_scale.set_range(0, 100)
@@ -1284,8 +1289,15 @@ class IdcTvPley(Gtk.Application):
             self.video_hint.set_text(str(exc))
             self.status.set_text(f"Не удалось запустить поток: {exc}")
 
+    def _seek_drag_begin(self, *_args):
+        self._seek_dragging = True
+
+    def _seek_drag_end(self, *_args):
+        self._seek_dragging = False
+        self._seek_value_changed(self.seek_scale)
+
     def _seek_value_changed(self, scale):
-        if self._updating_seek or not self.player_pipeline:
+        if self._updating_seek or not self.player_pipeline or self._seek_dragging:
             return
         try:
             self.player_pipeline.seek_simple(
@@ -1376,6 +1388,7 @@ class IdcTvPley(Gtk.Application):
             self.status.set_text("Не удалось изменить состояние воспроизведения.")
             return
         self.player_paused = not self.player_paused
+        self.pause_button.set_label(_("▶ Продолжить") if self.player_paused else _("Ⅱ Пауза"))
         self.status.set_text(_("Воспроизведение продолжено.") if not self.player_paused else "Пауза.")
 
     def stop_player(self):
