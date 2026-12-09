@@ -259,7 +259,10 @@ class IdcTvPley(Gtk.Application):
         self.video_area = Gtk.Overlay()
         self.video_area.set_hexpand(True)
         self.video_area.set_vexpand(True)
-        self.video_area.set_size_request(250, 220)
+        # Keep the embedded player in a stable 16:9 TV-like surface.
+        # CONTAIN prevents the picture from being stretched when the pane resizes.
+        self.video_area.set_size_request(320, 180)
+        self.video_area.add_css_class("video-surface")
         self.video_picture = Gtk.Picture()
         self.video_picture.set_hexpand(True)
         self.video_picture.set_vexpand(True)
@@ -495,8 +498,11 @@ class IdcTvPley(Gtk.Application):
         self.video_refresh_button.set_visible(is_videos)
         self.search.set_placeholder_text(_("Поиск видео…") if is_videos else _("Поиск каналов…"))
         if is_videos:
+            self.split.set_position(290)
+            self.video_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
             self.refresh_video_library()
         else:
+            self.split.set_position(340)
             self.populate_channels()
         labels = {"all": "Каналов", "favorites": "Каналов в избранном", "recent": "Недавно просмотрено", "videos": "Видео в библиотеке"}
         self.status.set_text(f"{labels[self.view_mode]}: {len(self.visible_channels)}")
@@ -854,10 +860,24 @@ class IdcTvPley(Gtk.Application):
     def _update_channel_info(self, channel):
         self.channel_info_title.set_text(channel.name)
         description = getattr(channel, "description", "") or _("Описание канала не указано в плейлисте.")
+        extra = []
+        if getattr(channel, "genre", ""):
+            extra.append(_("Жанр: ") + channel.genre)
+        if getattr(channel, "length_minutes", ""):
+            extra.append(_("Продолжительность: ") + str(channel.length_minutes) + _(" мин."))
+        if extra:
+            description = " · ".join(extra) + "\\n" + description
         self.channel_info_description.set_text(description)
         self.channel_info_group.set_text(_("Группа: ") + (channel.group or _("Без категории")))
         self.channel_info_logo.set_from_icon_name("video-x-generic-symbolic")
         self.channel_info_logo.set_pixel_size(64)
+        poster = getattr(channel, "poster_path", "")
+        if poster and os.path.isfile(poster):
+            try:
+                self.channel_info_logo.set_from_file(poster)
+                return
+            except Exception:
+                pass
         self._load_channel_logo(channel, self.channel_info_logo)
 
     def _load_channel_logo(self, channel, image):
@@ -941,6 +961,55 @@ class IdcTvPley(Gtk.Application):
                 self.refresh_video_library()
         chooser.destroy()
 
+    def _read_video_metadata(self, video_path):
+        """Read common local poster/fanart names and small NFO/XML sidecars."""
+        folder = video_path.parent
+        stem = video_path.stem
+        metadata = {}
+
+        for sidecar in (video_path.with_suffix(".nfo"), video_path.with_suffix(".xml")):
+            if not sidecar.is_file():
+                continue
+            try:
+                if sidecar.stat().st_size > 2 * 1024 * 1024:
+                    continue
+                root = ET.parse(sidecar).getroot()
+                values = {}
+                for element in root.iter():
+                    key = element.tag.rsplit("}", 1)[-1].casefold()
+                    value = (element.text or "").strip()
+                    if value and key not in values:
+                        values[key] = value
+                metadata["title"] = values.get("title") or metadata.get("title")
+                metadata["genre"] = values.get("genre") or values.get("genres") or metadata.get("genre")
+                metadata["description"] = (values.get("description") or values.get("plot")
+                                           or values.get("outline") or metadata.get("description"))
+                metadata["length"] = (values.get("length") or values.get("runtime")
+                                      or values.get("duration") or metadata.get("length"))
+                if metadata.get("length"):
+                    try:
+                        metadata["length"] = str(int(float(metadata["length"])))
+                    except (ValueError, TypeError):
+                        pass
+            except (OSError, ET.ParseError, ValueError):
+                continue
+
+        def first_image(names):
+            for name in names:
+                candidate = folder / name
+                if candidate.is_file() and candidate.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
+                    return str(candidate)
+            return ""
+
+        metadata["poster"] = first_image((
+            f"{stem}-poster.jpg", f"{stem}.jpg", f"{stem}.png",
+            "poster.jpg", "poster.png", "folder.jpg", "cover.jpg", "cover.png",
+        ))
+        metadata["fanart"] = first_image((
+            f"{stem}-fanart.jpg", "fanart.jpg", "backdrop.jpg", "background.jpg",
+        ))
+        return metadata
+
     def refresh_video_library(self, _button=None):
         extensions = {".3gp", ".avi", ".flv", ".m2ts", ".m4v", ".mkv", ".mov",
                       ".mp4", ".mpeg", ".mpg", ".mts", ".ogv", ".ts", ".webm", ".wmv"}
@@ -962,13 +1031,20 @@ class IdcTvPley(Gtk.Application):
                         continue
                     uri = Path(path).resolve().as_uri()
                     size_mb = stat.st_size / (1024 * 1024)
-                    parent = os.path.basename(os.path.dirname(path)) or folder
-                    found[uri] = Channel(
-                        name=os.path.splitext(filename)[0],
+                    parent_path = Path(path).parent
+                    parent = parent_path.name or folder
+                    metadata = self._read_video_metadata(Path(path))
+                    video = Channel(
+                        name=metadata.get("title") or os.path.splitext(filename)[0],
                         url=uri,
                         group=parent,
-                        description=f"{size_mb:.0f} МБ · {os.path.dirname(path)}",
+                        description=metadata.get("description") or f"{size_mb:.0f} МБ · {parent_path}",
                     )
+                    video.genre = metadata.get("genre", "")
+                    video.length_minutes = metadata.get("length", "")
+                    video.poster_path = metadata.get("poster", "")
+                    video.fanart_path = metadata.get("fanart", "")
+                    found[uri] = video
         self.library_videos = sorted(found.values(), key=lambda item: item.name.casefold())
         if self.view_mode == "videos":
             self.populate_video_library()
@@ -1013,7 +1089,12 @@ class IdcTvPley(Gtk.Application):
             title.set_markup("<b>" + GLib.markup_escape_text(video.name) + "</b>")
             title.set_halign(Gtk.Align.START)
             title.set_ellipsize(3)
-            subtitle = Gtk.Label(label=video.group)
+            subtitle_text = " · ".join(part for part in (
+                video.genre,
+                (str(video.length_minutes) + _(" мин.")) if video.length_minutes else "",
+                video.group,
+            ) if part)
+            subtitle = Gtk.Label(label=subtitle_text)
             subtitle.add_css_class("dim-label")
             subtitle.set_halign(Gtk.Align.START)
             subtitle.set_ellipsize(3)
@@ -1047,6 +1128,10 @@ class IdcTvPley(Gtk.Application):
                     try:
                         path = Path(urllib.request.url2pathname(urlparse(video.url).path))
                         if not path.is_file():
+                            continue
+                        existing_poster = getattr(video, "poster_path", "")
+                        if existing_poster and os.path.isfile(existing_poster):
+                            GLib.idle_add(self._update_video_thumbnail, video.url, existing_poster)
                             continue
                         key = hashlib.sha256(f"{video.url}:{path.stat().st_mtime_ns}".encode("utf-8")).hexdigest()
                         poster = cache_dir / f"{key}.jpg"
