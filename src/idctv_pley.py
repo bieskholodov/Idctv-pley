@@ -22,7 +22,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gst", "1.0")
-from gi.repository import Gtk, GLib, Gst, Gio
+from gi.repository import Gtk, GLib, Gst, Gio, Gdk
 
 Gst.init(None)
 
@@ -82,6 +82,7 @@ class IdcTvPley(Gtk.Application):
         self.channels = []
         self.visible_channels = []
         self._group_expanded = {}
+        self.group_order = []
         self._channel_rows = {}
         self.current_channel = None
         self.player_pipeline = None
@@ -537,7 +538,12 @@ class IdcTvPley(Gtk.Application):
             group_name = (channel.group or "Без категории").strip() or "Без категории"
             grouped.setdefault(group_name, []).append(channel)
 
-        for group_name in sorted(grouped, key=str.casefold):
+        available_groups = list(grouped)
+        ordered_groups = [name for name in self.group_order if name in grouped]
+        ordered_groups.extend(sorted((name for name in available_groups if name not in ordered_groups), key=str.casefold))
+        self.group_order = ordered_groups
+
+        for group_name in ordered_groups:
             channels = grouped[group_name]
             header_row = Gtk.ListBoxRow()
             header_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -560,6 +566,18 @@ class IdcTvPley(Gtk.Application):
             header_row.group_name = group_name
             header_row.is_group_header = True
             self.channel_list.append(header_row)
+
+            # Drag a group header onto another header to change its position.
+            drag_source = Gtk.DragSource.new()
+            drag_source.set_actions(Gdk.DragAction.MOVE)
+            drag_source.connect(
+                "prepare",
+                lambda _source, _x, _y, name=group_name: Gdk.ContentProvider.new_for_value(name),
+            )
+            header_row.add_controller(drag_source)
+            drop_target = Gtk.DropTarget.new(str, Gdk.DragAction.MOVE)
+            drop_target.connect("drop", self._drop_group_on_header, group_name)
+            header_row.add_controller(drop_target)
 
             channel_rows = []
             for channel in channels:
@@ -608,6 +626,20 @@ class IdcTvPley(Gtk.Application):
                     channel_row.set_visible(now_expanded)
 
             toggle.connect("clicked", toggle_group)
+
+    def _drop_group_on_header(self, _target, dragged_name, _x, _y, target_name):
+        """Move a dragged group before the target group and persist its position."""
+        if not isinstance(dragged_name, str) or dragged_name == target_name:
+            return False
+        groups = list(self.group_order)
+        if dragged_name not in groups or target_name not in groups:
+            return False
+        groups.remove(dragged_name)
+        groups.insert(groups.index(target_name), dragged_name)
+        self.group_order = groups
+        self._save_state()
+        self.populate_channels()
+        return True
 
     def _load_channel_logo(self, channel, image):
         """Load tvg-logo asynchronously and cache it locally, so the channel list stays responsive."""
@@ -924,6 +956,7 @@ class IdcTvPley(Gtk.Application):
             self.saved_renderer_udn = str(state.get("selected_renderer_udn", ""))
             self.saved_renderer_name = str(state.get("selected_renderer_name", ""))
             self.sync_volume = bool(state.get("sync_volume", True))
+            self.group_order = [str(name) for name in state.get("group_order", []) if isinstance(name, str)]
         except (OSError, ValueError, TypeError):
             self.favorites = set()
             self.recent = []
@@ -934,6 +967,7 @@ class IdcTvPley(Gtk.Application):
             self.saved_renderer_udn = ""
             self.saved_renderer_name = ""
             self.sync_volume = True
+            self.group_order = []
 
     def _save_state(self):
         try:
@@ -949,6 +983,7 @@ class IdcTvPley(Gtk.Application):
                 "selected_renderer_udn": self.saved_renderer_udn,
                 "selected_renderer_name": self.saved_renderer_name,
                 "sync_volume": self.sync_volume,
+                "group_order": self.group_order,
             }, ensure_ascii=False, indent=2), encoding="utf-8")
             temporary.replace(self.state_path)
         except OSError as exc:
