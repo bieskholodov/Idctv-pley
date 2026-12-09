@@ -16,7 +16,7 @@ from urllib.parse import urljoin
 from xml.sax.saxutils import escape
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, unquote
 
 import gi
 
@@ -103,6 +103,9 @@ class IdcTvPley(Gtk.Application):
         self.favorites = set()
         self.recent = []
         self.recent_channels = []
+        self.video_folders = []
+        self.library_videos = []
+        self.video_recent = []
         self.view_mode = "all"
         self.state_path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "idctv-pley" / "state.json"
         self.playlist_cache_path = self.state_path.parent / "last-playlist.m3u"
@@ -162,6 +165,14 @@ class IdcTvPley(Gtk.Application):
         url_button = Gtk.Button(label=_("Из URL"))
         url_button.connect("clicked", self.prompt_playlist_url)
         header.pack_start(url_button)
+        self.video_add_button = Gtk.Button(label=_("＋ Папка видео"))
+        self.video_add_button.connect("clicked", self.choose_video_folder)
+        self.video_add_button.set_visible(False)
+        header.pack_start(self.video_add_button)
+        self.video_refresh_button = Gtk.Button(label=_("Обновить видео"))
+        self.video_refresh_button.connect("clicked", self.refresh_video_library)
+        self.video_refresh_button.set_visible(False)
+        header.pack_start(self.video_refresh_button)
         main = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         outer.append(main)
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -179,7 +190,7 @@ class IdcTvPley(Gtk.Application):
         brand.add_css_class("title-1")
         brand.set_halign(Gtk.Align.START)
         sidebar.append(brand)
-        for label, key in [(_("ТВ / Каналы"), "all"), (_("Избранное"), "favorites"), (_("Недавно просмотренные"), "recent"), (_("Звук и DLNA"), "sound")]:
+        for label, key in [(_("ТВ / Каналы"), "all"), (_("Видеотека"), "videos"), (_("Избранное"), "favorites"), (_("Недавно просмотренные"), "recent"), (_("Звук и DLNA"), "sound")]:
             button = Gtk.Button(label=label)
             button.set_halign(Gtk.Align.FILL)
             button.set_hexpand(True)
@@ -454,9 +465,13 @@ class IdcTvPley(Gtk.Application):
             if not self.devices and not self._dlna_scan_in_progress:
                 self.scan_dlna(None)
             return
-        self.view_mode = key if key in ("favorites", "recent") else "all"
+        self.view_mode = key if key in ("favorites", "recent", "videos") else "all"
+        is_videos = self.view_mode == "videos"
+        self.video_add_button.set_visible(is_videos)
+        self.video_refresh_button.set_visible(is_videos)
+        self.search.set_placeholder_text(_("Поиск видео…") if is_videos else _("Поиск каналов…"))
         self.populate_channels()
-        labels = {"all": "Каналов", "favorites": "Каналов в избранном", "recent": "Недавно просмотрено"}
+        labels = {"all": "Каналов", "favorites": "Каналов в избранном", "recent": "Недавно просмотрено", "videos": "Видео в библиотеке"}
         self.status.set_text(f"{labels[self.view_mode]}: {len(self.visible_channels)}")
 
     def confirm_delete_playlist(self, _button):
@@ -657,6 +672,9 @@ class IdcTvPley(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def populate_channels(self):
+        if self.view_mode == "videos":
+            self.populate_video_library()
+            return
         while row := self.channel_list.get_row_at_index(0):
             self.channel_list.remove(row)
         query = self.search.get_text().strip().casefold() if hasattr(self, "search") else ""
@@ -872,6 +890,118 @@ class IdcTvPley(Gtk.Application):
         self.current_channel = getattr(row, "channel", None)
         self.play_selected()
 
+    def choose_video_folder(self, _button=None):
+        chooser = Gtk.FileChooserNative.new(
+            _("Выберите папку с фильмами и видео"),
+            self.window,
+            Gtk.FileChooserAction.SELECT_FOLDER,
+            _("Добавить папку"),
+            _("Отмена"),
+        )
+        chooser.connect("response", self._video_folder_response)
+        chooser.show()
+
+    def _video_folder_response(self, chooser, response):
+        if response == Gtk.ResponseType.ACCEPT:
+            selected = chooser.get_file()
+            folder = selected.get_path() if selected else None
+            if folder and os.path.isdir(folder):
+                folder = os.path.abspath(folder)
+                if folder not in self.video_folders:
+                    self.video_folders.append(folder)
+                    self.video_folders.sort(key=str.casefold)
+                    self._save_state()
+                self.refresh_video_library()
+        chooser.destroy()
+
+    def refresh_video_library(self, _button=None):
+        extensions = {".3gp", ".avi", ".flv", ".m2ts", ".m4v", ".mkv", ".mov",
+                      ".mp4", ".mpeg", ".mpg", ".mts", ".ogv", ".ts", ".webm", ".wmv"}
+        found = {}
+        for folder in list(self.video_folders):
+            if not os.path.isdir(folder):
+                continue
+            for root, dirs, files in os.walk(folder, followlinks=False):
+                dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                for filename in files:
+                    path = os.path.join(root, filename)
+                    if os.path.splitext(filename)[1].lower() not in extensions:
+                        continue
+                    try:
+                        if not os.path.isfile(path):
+                            continue
+                        stat = os.stat(path)
+                    except OSError:
+                        continue
+                    uri = Path(path).resolve().as_uri()
+                    size_mb = stat.st_size / (1024 * 1024)
+                    parent = os.path.basename(os.path.dirname(path)) or folder
+                    found[uri] = Channel(
+                        name=os.path.splitext(filename)[0],
+                        url=uri,
+                        group=parent,
+                        description=f"{size_mb:.0f} МБ · {os.path.dirname(path)}",
+                    )
+        self.library_videos = sorted(found.values(), key=lambda item: item.name.casefold())
+        if self.view_mode == "videos":
+            self.populate_video_library()
+        else:
+            self.status.set_text(f"Видеотека обновлена: {len(self.library_videos)} файлов")
+
+    def populate_video_library(self):
+        while row := self.channel_list.get_row_at_index(0):
+            self.channel_list.remove(row)
+        query = self.search.get_text().strip().casefold()
+        recent_order = {item.get("url"): index for index, item in enumerate(self.video_recent)}
+        videos = [
+            item for item in self.library_videos
+            if not query or query in item.name.casefold() or query in item.group.casefold()
+            or query in item.description.casefold()
+        ]
+        videos.sort(key=lambda item: (0, recent_order[item.url]) if item.url in recent_order else (1, item.name.casefold()))
+        self.visible_channels = videos
+        for video in videos:
+            row = Gtk.ListBoxRow()
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            box.set_margin_top(6)
+            box.set_margin_bottom(6)
+            box.set_margin_start(9)
+            box.set_margin_end(9)
+            icon = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
+            icon.set_pixel_size(40)
+            icon.set_size_request(52, 52)
+            icon.set_valign(Gtk.Align.CENTER)
+            labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            labels.set_hexpand(True)
+            title = Gtk.Label()
+            title.set_markup("<b>" + GLib.markup_escape_text(video.name) + "</b>")
+            title.set_halign(Gtk.Align.START)
+            title.set_ellipsize(3)
+            subtitle = Gtk.Label(label=video.group)
+            subtitle.add_css_class("dim-label")
+            subtitle.set_halign(Gtk.Align.START)
+            subtitle.set_ellipsize(3)
+            labels.append(title)
+            labels.append(subtitle)
+            box.append(icon)
+            box.append(labels)
+            row.set_child(box)
+            row.channel = video
+            self.channel_list.append(row)
+        self.status.set_text(f"Видеотека: {len(videos)} из {len(self.library_videos)} видео · папок: {len(self.video_folders)}")
+        if not self.video_folders:
+            self.video_hint.set_text(_("Добавьте папку кнопкой «＋ Папка видео», чтобы создать локальную видеотеку."))
+        elif not self.library_videos:
+            self.video_hint.set_text(_("В выбранных папках видеофайлы не найдены. Проверьте папки и нажмите «Обновить видео»."))
+        self._save_state()
+
+    def _remember_video(self, channel):
+        self.video_recent = [
+            {"url": channel.url, "name": channel.name, "group": channel.group}
+        ] + [item for item in self.video_recent if item.get("url") != channel.url]
+        self.video_recent = self.video_recent[:100]
+        self._save_state()
+
     def play_adjacent_channel(self, direction):
         """Play previous/next channel, wrapping at either end of the visible list."""
         candidates = self.visible_channels or self.channels
@@ -1017,7 +1147,10 @@ class IdcTvPley(Gtk.Application):
             self.status.set_text("Сначала выберите канал в списке.")
             return
         self.current_channel = channel
-        self._remember_recent(channel)
+        if self.view_mode == "videos" or urlparse(channel.url).scheme == "file":
+            self._remember_video(channel)
+        else:
+            self._remember_recent(channel)
         self._update_channel_info(channel)
         self.stop_player()
         self.video_title.set_text(channel.name)
@@ -1148,6 +1281,8 @@ class IdcTvPley(Gtk.Application):
             saved_expanded = state.get("group_expanded", {})
             self._group_expanded = {str(name): bool(value) for name, value in saved_expanded.items()} if isinstance(saved_expanded, dict) else {}
             self.sidebar_visible = bool(state.get("sidebar_visible", True))
+            self.video_folders = [os.path.abspath(path) for path in state.get("video_folders", []) if isinstance(path, str)]
+            self.video_recent = [item for item in state.get("video_recent", []) if isinstance(item, dict) and item.get("url")][:100]
         except (OSError, ValueError, TypeError):
             self.favorites = set()
             self.recent = []
@@ -1161,6 +1296,8 @@ class IdcTvPley(Gtk.Application):
             self.group_order = []
             self._group_expanded = {}
             self.sidebar_visible = True
+            self.video_folders = []
+            self.video_recent = []
 
     def _save_state(self):
         try:
@@ -1179,6 +1316,8 @@ class IdcTvPley(Gtk.Application):
                 "group_order": self.group_order,
                 "group_expanded": self._group_expanded,
                 "sidebar_visible": getattr(self, "sidebar_visible", True),
+                "video_folders": self.video_folders,
+                "video_recent": self.video_recent[:100],
             }, ensure_ascii=False, indent=2), encoding="utf-8")
             temporary.replace(self.state_path)
         except OSError as exc:
