@@ -98,6 +98,7 @@ class IdcTvPley(Gtk.Application):
         self.video_positions = {}
         self._video_rows = {}
         self._thumbnail_scan_running = False
+        self._video_scan_running = False
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/idctv-pley-{os.getuid()}"
         os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
         self.volume_event_socket = os.path.join(runtime_dir, "idctv-pley-volume.sock")
@@ -1016,46 +1017,72 @@ class IdcTvPley(Gtk.Application):
         return metadata
 
     def refresh_video_library(self, _button=None):
+        """Scan folders off the GTK main thread so large libraries cannot freeze the UI."""
+        if self._video_scan_running:
+            return
+        self._video_scan_running = True
+        if hasattr(self, "status"):
+            self.status.set_text(_("Сканирование видеотеки в фоне…"))
+        if hasattr(self, "video_refresh_button"):
+            self.video_refresh_button.set_sensitive(False)
+
         extensions = {".3gp", ".avi", ".flv", ".m2ts", ".m4v", ".mkv", ".mov",
                       ".mp4", ".mpeg", ".mpg", ".mts", ".ogv", ".ts", ".webm", ".wmv"}
-        found = {}
-        for folder in list(self.video_folders):
-            if not os.path.isdir(folder):
-                continue
-            for root, dirs, files in os.walk(folder, followlinks=False):
-                dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-                for filename in files:
-                    path = os.path.join(root, filename)
-                    if os.path.splitext(filename)[1].lower() not in extensions:
+        folders = list(self.video_folders)
+
+        def worker():
+            found = {}
+            try:
+                for folder in folders:
+                    if not os.path.isdir(folder):
                         continue
-                    try:
-                        if not os.path.isfile(path):
-                            continue
-                        stat = os.stat(path)
-                    except OSError:
-                        continue
-                    uri = Path(path).resolve().as_uri()
-                    size_mb = stat.st_size / (1024 * 1024)
-                    parent_path = Path(path).parent
-                    parent = parent_path.name or folder
-                    metadata = self._read_video_metadata(Path(path))
-                    video = Channel(
-                        name=metadata.get("title") or os.path.splitext(filename)[0],
-                        url=uri,
-                        group=parent,
-                        description=metadata.get("description") or f"{size_mb:.0f} МБ · {parent_path}",
-                    )
-                    video.genre = metadata.get("genre", "")
-                    video.length_minutes = metadata.get("length", "")
-                    video.poster_path = metadata.get("poster", "")
-                    video.fanart_path = metadata.get("fanart", "")
-                    found[uri] = video
+                    for root, dirs, files in os.walk(folder, followlinks=False):
+                        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                        for filename in files:
+                            path = os.path.join(root, filename)
+                            if os.path.splitext(filename)[1].lower() not in extensions:
+                                continue
+                            try:
+                                if not os.path.isfile(path):
+                                    continue
+                                stat = os.stat(path)
+                            except OSError:
+                                continue
+                            uri = Path(path).resolve().as_uri()
+                            size_mb = stat.st_size / (1024 * 1024)
+                            parent_path = Path(path).parent
+                            parent = parent_path.name or folder
+                            metadata = self._read_video_metadata(Path(path))
+                            video = Channel(
+                                name=metadata.get("title") or os.path.splitext(filename)[0],
+                                url=uri,
+                                group=parent,
+                                description=metadata.get("description") or f"{size_mb:.0f} МБ · {parent_path}",
+                            )
+                            video.genre = metadata.get("genre", "")
+                            video.length_minutes = metadata.get("length", "")
+                            video.poster_path = metadata.get("poster", "")
+                            video.fanart_path = metadata.get("fanart", "")
+                            found[uri] = video
+                GLib.idle_add(self._finish_video_scan, found, None)
+            except Exception as exc:
+                GLib.idle_add(self._finish_video_scan, found, str(exc))
+
+        threading.Thread(target=worker, daemon=True, name="idctv-video-library-scan").start()
+
+    def _finish_video_scan(self, found, error=None):
+        self._video_scan_running = False
+        if hasattr(self, "video_refresh_button"):
+            self.video_refresh_button.set_sensitive(True)
         self.library_videos = sorted(found.values(), key=lambda item: item.name.casefold())
-        if self.view_mode == "videos":
+        if error:
+            self.status.set_text(_("Ошибка сканирования видеотеки: ") + error)
+        elif self.view_mode == "videos":
             self.populate_video_library()
         else:
             self.status.set_text(f"Видеотека обновлена: {len(self.library_videos)} файлов")
         self._start_thumbnail_scan()
+        return GLib.SOURCE_REMOVE
 
     def populate_video_library(self):
         while row := self.channel_list.get_row_at_index(0):
