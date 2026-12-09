@@ -8,6 +8,7 @@ import os
 import re
 import socket
 import subprocess
+import shutil
 import threading
 import time
 import urllib.request
@@ -95,6 +96,8 @@ class IdcTvPley(Gtk.Application):
         self._updating_seek = False
         self._seek_dragging = False
         self.video_positions = {}
+        self._video_rows = {}
+        self._thumbnail_scan_running = False
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/idctv-pley-{os.getuid()}"
         os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
         self.volume_event_socket = os.path.join(runtime_dir, "idctv-pley-volume.sock")
@@ -967,6 +970,7 @@ class IdcTvPley(Gtk.Application):
             self.populate_video_library()
         else:
             self.status.set_text(f"Видеотека обновлена: {len(self.library_videos)} файлов")
+        self._start_thumbnail_scan()
 
     def populate_video_library(self):
         while row := self.channel_list.get_row_at_index(0):
@@ -980,6 +984,7 @@ class IdcTvPley(Gtk.Application):
         ]
         videos.sort(key=lambda item: (0, recent_order[item.url]) if item.url in recent_order else (1, item.name.casefold()))
         self.visible_channels = videos
+        self._video_rows = {}
         for video in videos:
             row = Gtk.ListBoxRow()
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -989,8 +994,15 @@ class IdcTvPley(Gtk.Application):
             box.set_margin_end(9)
             icon = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
             icon.set_pixel_size(40)
-            icon.set_size_request(52, 52)
+            icon.set_size_request(112, 68)
             icon.set_valign(Gtk.Align.CENTER)
+            icon.set_pixel_size(96)
+            poster = getattr(video, "poster_path", "")
+            if poster and os.path.isfile(poster):
+                try:
+                    icon.set_from_file(poster)
+                except Exception:
+                    pass
             labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
             labels.set_hexpand(True)
             title = Gtk.Label()
@@ -1007,6 +1019,7 @@ class IdcTvPley(Gtk.Application):
             box.append(labels)
             row.set_child(box)
             row.channel = video
+            self._video_rows[video.url] = icon
             self.channel_list.append(row)
         self.status.set_text(f"Видеотека: {len(videos)} из {len(self.library_videos)} видео · папок: {len(self.video_folders)}")
         if not self.video_folders:
@@ -1014,6 +1027,61 @@ class IdcTvPley(Gtk.Application):
         elif not self.library_videos:
             self.video_hint.set_text(_("В выбранных папках видеофайлы не найдены. Проверьте папки и нажмите «Обновить видео»."))
         self._save_state()
+
+    def _start_thumbnail_scan(self):
+        if self._thumbnail_scan_running or not self.library_videos or not shutil.which("ffmpeg"):
+            return
+        self._thumbnail_scan_running = True
+
+        def worker():
+            try:
+                cache_dir = Path.home() / ".cache" / "idctv-pley" / "posters"
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                for video in list(self.library_videos):
+                    if not video.url.startswith("file://"):
+                        continue
+                    try:
+                        path = Path(urllib.request.url2pathname(urlparse(video.url).path))
+                        if not path.is_file():
+                            continue
+                        key = hashlib.sha256(f"{video.url}:{path.stat().st_mtime_ns}".encode("utf-8")).hexdigest()
+                        poster = cache_dir / f"{key}.jpg"
+                        if not poster.is_file():
+                            temp = cache_dir / f"{key}.tmp.jpg"
+                            result = subprocess.run(
+                                ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                                 "-ss", "00:00:03", "-i", str(path), "-frames:v", "1",
+                                 "-vf", "scale=180:110:force_original_aspect_ratio=decrease",
+                                 "-y", str(temp)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                timeout=20, check=False,
+                            )
+                            if result.returncode != 0 or not temp.is_file() or temp.stat().st_size == 0:
+                                temp.unlink(missing_ok=True)
+                                continue
+                            temp.replace(poster)
+                        video.poster_path = str(poster)
+                        GLib.idle_add(self._update_video_thumbnail, video.url, str(poster))
+                    except (OSError, ValueError, subprocess.TimeoutExpired):
+                        continue
+            finally:
+                self._thumbnail_scan_running = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _update_video_thumbnail(self, uri, path):
+        image = self._video_rows.get(uri)
+        if image:
+            try:
+                image.set_from_file(path)
+            except Exception:
+                pass
+        if self.current_channel and self.current_channel.url == uri:
+            try:
+                self.channel_info_logo.set_from_file(path)
+            except Exception:
+                pass
+        return GLib.SOURCE_REMOVE
 
     def _remember_video(self, channel):
         self.video_recent = [
