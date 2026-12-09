@@ -499,7 +499,7 @@ class IdcTvPley(Gtk.Application):
         GLib.idle_add(self.scan_dlna, None)
 
     def open_radar_window(self, _button=None):
-        """Open Radarr as a separate tab inside the player application."""
+        """Open Radarr in its own tab, with editable connection settings."""
         address = (self.radar_server_address or "http://192.168.100.16:7878").strip()
         if not address.startswith(("http://", "https://")):
             address = "http://" + address
@@ -509,8 +509,37 @@ class IdcTvPley(Gtk.Application):
             page.set_margin_bottom(8)
             page.set_margin_start(8)
             page.set_margin_end(8)
+            toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            address_label = Gtk.Label(label=address)
+            address_label.set_ellipsize(3)
+            address_label.set_hexpand(True)
+            address_label.set_halign(Gtk.Align.START)
+            toolbar.append(address_label)
+            settings_button = Gtk.Button(label=_("Настройки подключения"))
+            settings_button.connect("clicked", self.open_radar_settings)
+            toolbar.append(settings_button)
+            page.append(toolbar)
+            self.radar_address_label = address_label
             if WebKit is not None:
-                self.radar_web_view = WebKit.WebView()
+                # Keep WebKit cookies and website storage in the user's persistent
+                # data directory so Radarr login survives application restarts.
+                webkit_data_dir = Path.home() / ".local" / "share" / "idctv-pley" / "webkit-data"
+                webkit_cache_dir = Path.home() / ".cache" / "idctv-pley" / "webkit-cache"
+                webkit_data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                webkit_cache_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                try:
+                    os.chmod(webkit_data_dir.parent, 0o700)
+                    os.chmod(webkit_data_dir, 0o700)
+                except OSError:
+                    pass
+                self.radar_website_data_manager = WebKit.WebsiteDataManager(
+                    base_data_directory=str(webkit_data_dir),
+                    base_cache_directory=str(webkit_cache_dir),
+                )
+                self.radar_web_context = WebKit.WebContext(
+                    website_data_manager=self.radar_website_data_manager
+                )
+                self.radar_web_view = WebKit.WebView.new_with_context(self.radar_web_context)
                 self.radar_web_view.set_hexpand(True)
                 self.radar_web_view.set_vexpand(True)
                 self.radar_web_view.load_uri(address)
@@ -524,10 +553,55 @@ class IdcTvPley(Gtk.Application):
                 page.append(open_button)
             self.radar_web_page = page
             self.main_notebook.append_page(page, Gtk.Label(label="Radarr"))
-        elif WebKit is not None:
-            self.radar_web_view.load_uri(address)
+        else:
+            if hasattr(self, "radar_address_label"):
+                self.radar_address_label.set_text(address)
+            if WebKit is not None:
+                self.radar_web_view.load_uri(address)
         self.main_notebook.set_current_page(self.main_notebook.page_num(self.radar_web_page))
         self.window.present()
+
+    def open_radar_settings(self, _button=None):
+        """Show only the Radarr server address setting."""
+        dialog = Gtk.Dialog(title=_("Адрес сервера Radarr"), transient_for=self.window, modal=True)
+        dialog.set_default_size(520, 140)
+        dialog.add_button(_("Отмена"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(_("Сохранить"), Gtk.ResponseType.ACCEPT)
+        content = dialog.get_content_area()
+        content.set_spacing(10)
+        content.set_margin_top(14)
+        content.set_margin_bottom(14)
+        content.set_margin_start(14)
+        content.set_margin_end(14)
+
+        address_label = Gtk.Label(label=_("Адрес сервера"))
+        address_label.set_halign(Gtk.Align.START)
+        content.append(address_label)
+        address_entry = Gtk.Entry()
+        address_entry.set_placeholder_text("http://192.168.100.16:7878")
+        address_entry.set_text(self.radar_server_address or "http://192.168.100.16:7878")
+        address_entry.set_hexpand(True)
+        content.append(address_entry)
+
+        dialog.connect("response", self._radar_settings_response, address_entry)
+        dialog.present()
+
+    def _radar_settings_response(self, dialog, response, address_entry):
+        if response == Gtk.ResponseType.ACCEPT:
+            address = address_entry.get_text().strip().rstrip("/")
+            if not address:
+                return
+            if not re.match(r"^https?://", address, re.I):
+                address = "http://" + address
+            if not urlparse(address).netloc:
+                return
+            self.radar_server_address = address
+            self._save_state()
+            if hasattr(self, "radar_address_label"):
+                self.radar_address_label.set_text(address)
+            if WebKit is not None and hasattr(self, "radar_web_view"):
+                self.radar_web_view.load_uri(address)
+        dialog.destroy()
 
     def _close_radar_window(self, window):
         self.radar_server_address = self.radar_address_entry.get_text().strip()
