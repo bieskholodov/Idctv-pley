@@ -894,7 +894,9 @@ class IdcTvPley(Gtk.Application):
         self.channel_info_description.set_text(description)
         self.channel_info_group.set_text(_("Группа: ") + (channel.group or _("Без категории")))
         self.channel_info_logo.set_from_icon_name("video-x-generic-symbolic")
-        self.channel_info_logo.set_pixel_    def _load_channel_logo(self, channel, image):
+        self.channel_info_logo.set_pixel_size(64)
+
+    def _load_channel_logo(self, channel, image):
         """Fetch and decode logos off the GTK thread with a small worker pool."""
         logo = (channel.logo or "").strip()
         if not logo:
