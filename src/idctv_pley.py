@@ -126,6 +126,7 @@ class IdcTvPley(Gtk.Application):
         self.playlist_title = ""
         self.radar_server_address = ""
         self.radar_username = ""
+        self.radar_api_key = ""
         self.radar_window = None
         self.saved_renderer_location = ""
         self.saved_renderer_udn = ""
@@ -507,55 +508,41 @@ class IdcTvPley(Gtk.Application):
         panel.set_margin_end(20)
         window.set_child(panel)
 
-        title = Gtk.Label(label="Radar")
+        title = Gtk.Label(label="Radarr")
         title.add_css_class("title-1")
         title.set_halign(Gtk.Align.START)
         panel.append(title)
-        hint = Gtk.Label(label=_("Укажи адрес локального сервера. Адрес сохранится после перезапуска программы."))
+        hint = Gtk.Label(label=_("Radarr — менеджер фильмов. Для подключения нужен API-ключ, а не отдельная регистрация. Адрес и ключ можно сохранить для следующих запусков."))
         hint.set_wrap(True)
         hint.set_halign(Gtk.Align.START)
         panel.append(hint)
 
         panel.append(Gtk.Label(label=_("Адрес сервера"), xalign=0))
         self.radar_address_entry = Gtk.Entry()
-        self.radar_address_entry.set_placeholder_text("http://192.168.100.100:8080")
+        self.radar_address_entry.set_placeholder_text("http://192.168.100.16:7878")
         self.radar_address_entry.set_text(self.radar_server_address)
         self.radar_address_entry.set_hexpand(True)
         self.radar_address_entry.connect("changed", self._radar_address_changed)
         panel.append(self.radar_address_entry)
 
-        check = Gtk.Button(label=_("Проверить соединение"))
-        check.connect("clicked", self._radar_check_connection)
-        panel.append(check)
+
         self.radar_status = Gtk.Label(label=_("Адрес ещё не проверен."))
         self.radar_status.set_wrap(True)
         self.radar_status.set_halign(Gtk.Align.START)
         panel.append(self.radar_status)
         panel.append(Gtk.Separator())
 
-        panel.append(Gtk.Label(label=_("Учётная запись"), xalign=0))
-        self.radar_username_entry = Gtk.Entry()
-        self.radar_username_entry.set_placeholder_text(_("Имя пользователя или email"))
-        self.radar_username_entry.set_text(self.radar_username)
-        self.radar_username_entry.connect("changed", self._radar_username_changed)
-        panel.append(self.radar_username_entry)
-        panel.append(Gtk.Label(label=_("Пароль"), xalign=0))
-        self.radar_password_entry = Gtk.PasswordEntry()
-        self.radar_password_entry.set_show_peek_icon(True)
-        self.radar_password_entry.set_hexpand(True)
-        panel.append(self.radar_password_entry)
-
-        actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        login = Gtk.Button(label=_("Войти"))
-        login.set_hexpand(True)
-        login.connect("clicked", self._radar_auth_not_configured, "login")
-        actions.append(login)
-        register = Gtk.Button(label=_("Регистрация"))
-        register.set_hexpand(True)
-        register.connect("clicked", self._radar_auth_not_configured, "register")
-        actions.append(register)
-        panel.append(actions)
-        note = Gtk.Label(label=_("Адрес и имя пользователя сохраняются автоматически. Пароль не сохраняется в открытом виде. Для реального входа и регистрации нужно подключить API твоего сервера Radar."))
+        panel.append(Gtk.Label(label=_("API-ключ Radarr"), xalign=0))
+        self.radar_api_key_entry = Gtk.PasswordEntry()
+        self.radar_api_key_entry.set_show_peek_icon(True)
+        self.radar_api_key_entry.set_hexpand(True)
+        self.radar_api_key_entry.set_text(self.radar_api_key)
+        self.radar_api_key_entry.connect("changed", self._radar_api_key_changed)
+        panel.append(self.radar_api_key_entry)
+        check = Gtk.Button(label=_("Проверить API и подключиться"))
+        check.connect("clicked", self._radar_check_connection)
+        panel.append(check)
+        note = Gtk.Label(label=_("API-ключ находится в Radarr: Settings → General → Security → API Key. Ключ хранится в локальном файле настроек с правами доступа только для владельца."))
         note.set_wrap(True)
         note.set_halign(Gtk.Align.START)
         note.add_css_class("dim-label")
@@ -564,7 +551,7 @@ class IdcTvPley(Gtk.Application):
 
     def _close_radar_window(self, window):
         self.radar_server_address = self.radar_address_entry.get_text().strip()
-        self.radar_username = self.radar_username_entry.get_text().strip()
+        self.radar_api_key = self.radar_api_key_entry.get_text().strip()
         self._save_state()
         self.radar_window = None
         return False
@@ -574,8 +561,8 @@ class IdcTvPley(Gtk.Application):
         # action is explicitly requested, rather than doing disk I/O per key.
         self.radar_server_address = entry.get_text().strip()
 
-    def _radar_username_changed(self, entry):
-        self.radar_username = entry.get_text().strip()
+    def _radar_api_key_changed(self, entry):
+        self.radar_api_key = entry.get_text().strip()
 
     def _radar_check_connection(self, _button):
         address = self.radar_address_entry.get_text().strip().rstrip("/")
@@ -590,19 +577,30 @@ class IdcTvPley(Gtk.Application):
             self.radar_status.set_text(_("Неверный адрес. Пример: http://192.168.100.100:8080"))
             return
         self.radar_server_address = address
+        self.radar_api_key = self.radar_api_key_entry.get_text().strip()
         self._save_state()
-        self.radar_status.set_text(_("Проверка адреса…"))
-        threading.Thread(target=self._radar_check_connection_worker, args=(address,), daemon=True).start()
+        if not self.radar_api_key:
+            self.radar_status.set_text(_("Введи API-ключ Radarr. Его можно найти в Settings → General → Security."))
+            return
+        self.radar_status.set_text(_("Проверка API Radarr…"))
+        threading.Thread(target=self._radar_check_connection_worker, args=(address, self.radar_api_key), daemon=True).start()
 
-    def _radar_check_connection_worker(self, address):
+    def _radar_check_connection_worker(self, address, api_key):
         try:
-            request = urllib.request.Request(address, method="GET")
-            with urllib.request.urlopen(request, timeout=3) as response:
-                message = _("Сервер отвечает: HTTP %(code)s") % {"code": response.status}
+            url = address.rstrip("/") + "/api/v3/system/status"
+            request = urllib.request.Request(url, headers={"X-Api-Key": api_key, "Accept": "application/json"}, method="GET")
+            with urllib.request.urlopen(request, timeout=5) as response:
+                payload = json.loads(response.read(65536).decode("utf-8", "replace"))
+                version = str(payload.get("version", ""))
+                app_name = str(payload.get("appName", "Radarr"))
+                message = _("Подключение успешно: %(app)s %(version)s. API-ключ принят.") % {"app": app_name, "version": version}
         except urllib.error.HTTPError as exc:
-            message = _("Сервер доступен, ответ HTTP %(code)s") % {"code": exc.code}
-        except (OSError, TimeoutError, ValueError) as exc:
-            message = _("Не удалось подключиться: %(error)s") % {"error": str(exc)}
+            if exc.code in (401, 403):
+                message = _("Radarr доступен, но API-ключ неверный или доступ запрещён. Проверь Settings → General → Security → API Key.")
+            else:
+                message = _("Radarr ответил HTTP %(code)s. Проверь адрес и настройки сервера.") % {"code": exc.code}
+        except (OSError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+            message = _("Не удалось проверить API Radarr: %(error)s") % {"error": str(exc)}
         GLib.idle_add(self._radar_set_status_if_open, message)
 
     def _radar_set_status_if_open(self, message):
@@ -1932,7 +1930,7 @@ class IdcTvPley(Gtk.Application):
             self.playlist_source = str(state.get("playlist_source", ""))
             self.playlist_title = str(state.get("playlist_title", ""))
             self.radar_server_address = str(state.get("radar_server_address", ""))
-            self.radar_username = str(state.get("radar_username", ""))
+            self.radar_api_key = str(state.get("radar_api_key", ""))
             self.saved_renderer_location = str(state.get("selected_renderer_location", ""))
             self.saved_renderer_udn = str(state.get("selected_renderer_udn", ""))
             self.saved_renderer_name = str(state.get("selected_renderer_name", ""))
@@ -1951,7 +1949,7 @@ class IdcTvPley(Gtk.Application):
             self.playlist_source = ""
             self.playlist_title = ""
             self.radar_server_address = ""
-            self.radar_username = ""
+            self.radar_api_key = ""
             self.saved_renderer_location = ""
             self.saved_renderer_udn = ""
             self.saved_renderer_name = ""
@@ -1974,7 +1972,7 @@ class IdcTvPley(Gtk.Application):
                 "playlist_source": self.playlist_source,
                 "playlist_title": self.playlist_title,
                 "radar_server_address": getattr(self, "radar_server_address", ""),
-                "radar_username": getattr(self, "radar_username", ""),
+                "radar_api_key": getattr(self, "radar_api_key", ""),
                 "selected_renderer_location": self.saved_renderer_location,
                 "selected_renderer_udn": self.saved_renderer_udn,
                 "selected_renderer_name": self.saved_renderer_name,
@@ -1987,6 +1985,7 @@ class IdcTvPley(Gtk.Application):
                 "video_positions": self.video_positions,
             }, ensure_ascii=False, indent=2), encoding="utf-8")
             temporary.replace(self.state_path)
+            os.chmod(self.state_path, 0o600)
         except OSError as exc:
             if self.window:
                 self.status.set_text(f"Не удалось сохранить настройки: {exc}")
