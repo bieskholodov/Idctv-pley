@@ -274,9 +274,7 @@ class IdcTvPley(Gtk.Application):
         fullscreen.connect("clicked", lambda _b: self.toggle_fullscreen())
         controls.attach(fullscreen, 2, 1, 1, 1)
         # Keep all six playback controls together above the video area.
-        right.insert_child_after(controls, self.video_area)
-        right.remove(self.video_area)
-        right.insert_child_after(self.video_area, controls)
+        right.reorder_child_after(controls, None)
 
         self.sound_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.sound_panel.add_css_class("sidebar")
