@@ -184,8 +184,8 @@ class IdcTvPley(Gtk.Application):
         self.url_button.set_tooltip_text(_("Добавить плейлист по URL"))
         self.url_button.connect("clicked", self.prompt_playlist_url)
         header.pack_start(self.url_button)
-        self.radar_button = Gtk.Button(label="Radar")
-        self.radar_button.set_tooltip_text(_("Подключение к локальному серверу Radar"))
+        self.radar_button = Gtk.Button(label="Radarr")
+        self.radar_button.set_tooltip_text(_("Подключение к локальному серверу Radarr"))
         self.radar_button.connect("clicked", self.open_radar_window)
         header.pack_start(self.radar_button)
         self.video_add_button = Gtk.Button(label=_("＋ Видео"))
@@ -495,8 +495,8 @@ class IdcTvPley(Gtk.Application):
 
         window = Gtk.Window(application=self, title="Radarr — подключение")
         self.radar_window = window
-        window.set_default_size(520, 600)
-        window.set_resizable(False)
+        window.set_default_size(640, 720)
+        window.set_resizable(True)
         window.set_transient_for(self.window)
         window.set_modal(False)
         window.connect("close-request", self._close_radar_window)
@@ -547,6 +547,38 @@ class IdcTvPley(Gtk.Application):
         note.set_halign(Gtk.Align.START)
         note.add_css_class("dim-label")
         panel.append(note)
+
+        panel.append(Gtk.Separator())
+        movies_title = Gtk.Label(label=_("Видеотека Radarr"))
+        movies_title.add_css_class("title-2")
+        movies_title.set_halign(Gtk.Align.START)
+        panel.append(movies_title)
+
+        self.radar_movie_search = Gtk.SearchEntry()
+        self.radar_movie_search.set_placeholder_text(_("Поиск фильма по названию…"))
+        self.radar_movie_search.connect("search-changed", self._radar_filter_movies)
+        panel.append(self.radar_movie_search)
+
+        movie_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.radar_movies_button = Gtk.Button(label=_("Загрузить видеотеку"))
+        self.radar_movies_button.connect("clicked", self._radar_load_movies)
+        movie_actions.append(self.radar_movies_button)
+        panel.append(movie_actions)
+
+        self.radar_movies_status = Gtk.Label(label=_("Сначала проверь подключение к Radarr."))
+        self.radar_movies_status.set_wrap(True)
+        self.radar_movies_status.set_halign(Gtk.Align.START)
+        panel.append(self.radar_movies_status)
+
+        movie_scroll = Gtk.ScrolledWindow()
+        movie_scroll.set_vexpand(True)
+        movie_scroll.set_min_content_height(180)
+        self.radar_movies_list = Gtk.ListBox()
+        self.radar_movies_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.radar_movies_list.add_css_class("boxed-list")
+        movie_scroll.set_child(self.radar_movies_list)
+        panel.append(movie_scroll)
+        self._radar_movies = []
         window.present()
 
     def _close_radar_window(self, window):
@@ -606,6 +638,127 @@ class IdcTvPley(Gtk.Application):
     def _radar_set_status_if_open(self, message):
         if self.radar_window and self.radar_status:
             self.radar_status.set_text(message)
+        return GLib.SOURCE_REMOVE
+
+    def _radar_load_movies(self, _button=None):
+        address = self.radar_address_entry.get_text().strip().rstrip("/") if hasattr(self, "radar_address_entry") else self.radar_server_address.rstrip("/")
+        api_key = self.radar_api_key_entry.get_text().strip() if hasattr(self, "radar_api_key_entry") else self.radar_api_key
+        if not address or not api_key:
+            self.radar_movies_status.set_text(_("Сначала укажи адрес и API-ключ, затем нажми «Проверить API и подключиться»."))
+            return
+        self.radar_server_address = address
+        self.radar_api_key = api_key
+        self._save_state()
+        self.radar_movies_button.set_sensitive(False)
+        self.radar_movies_status.set_text(_("Загружаю список фильмов из Radarr…"))
+        threading.Thread(target=self._radar_load_movies_worker, args=(address, api_key), daemon=True).start()
+
+    def _radar_load_movies_worker(self, address, api_key):
+        try:
+            request = urllib.request.Request(
+                address.rstrip("/") + "/api/v3/movie",
+                headers={"X-Api-Key": api_key, "Accept": "application/json"},
+                method="GET",
+            )
+            with urllib.request.urlopen(request, timeout=10) as response:
+                movies = json.loads(response.read(4 * 1024 * 1024).decode("utf-8", "replace"))
+            if not isinstance(movies, list):
+                raise ValueError(_("Radarr вернул неожиданный формат списка фильмов."))
+            cleaned = []
+            for movie in movies:
+                if not isinstance(movie, dict):
+                    continue
+                title = str(movie.get("title") or _("Без названия"))
+                year = movie.get("year")
+                has_file = bool(movie.get("hasFile", False))
+                monitored = bool(movie.get("monitored", False))
+                path = str(movie.get("path") or "")
+                cleaned.append({
+                    "title": title,
+                    "year": str(year) if year else "",
+                    "has_file": has_file,
+                    "monitored": monitored,
+                    "path": path,
+                })
+            GLib.idle_add(self._radar_display_movies, cleaned, None)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                message = _("Доступ запрещён: проверь API-ключ Radarr.")
+            else:
+                message = _("Radarr ответил HTTP %(code)s.") % {"code": exc.code}
+            GLib.idle_add(self._radar_display_movies, None, message)
+        except (OSError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+            GLib.idle_add(self._radar_display_movies, None, _("Не удалось загрузить фильмы: %(error)s") % {"error": str(exc)})
+
+    def _radar_display_movies(self, movies, error):
+        if not self.radar_window or not hasattr(self, "radar_movies_list"):
+            return GLib.SOURCE_REMOVE
+        self.radar_movies_button.set_sensitive(True)
+        if error:
+            self.radar_movies_status.set_text(error)
+            return GLib.SOURCE_REMOVE
+        self._radar_movies = movies or []
+        self._radar_filter_movies()
+        count = len(self._radar_movies)
+        downloaded = sum(1 for movie in self._radar_movies if movie["has_file"])
+        self.radar_movies_status.set_text(
+            _("Фильмов в Radarr: %(total)d · Файлы на диске: %(downloaded)d") % {
+                "total": count, "downloaded": downloaded
+            }
+        )
+        return GLib.SOURCE_REMOVE
+
+    def _radar_filter_movies(self, _entry=None):
+        if not hasattr(self, "radar_movies_list"):
+            return
+        child = self.radar_movies_list.get_first_child()
+        while child is not None:
+            next_child = child.get_next_sibling()
+            self.radar_movies_list.remove(child)
+            child = next_child
+        query = self.radar_movie_search.get_text().strip().casefold() if hasattr(self, "radar_movie_search") else ""
+        visible = 0
+        for movie in getattr(self, "_radar_movies", []):
+            searchable = (movie["title"] + " " + movie["year"]).casefold()
+            if query and query not in searchable:
+                continue
+            row = Gtk.ListBoxRow()
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            box.set_margin_top(8)
+            box.set_margin_bottom(8)
+            box.set_margin_start(10)
+            box.set_margin_end(10)
+            heading = movie["title"] + (f" ({movie['year']})" if movie["year"] else "")
+            title = Gtk.Label(label=heading, xalign=0)
+            title.set_wrap(True)
+            title.add_css_class("heading")
+            box.append(title)
+            if movie["has_file"]:
+                state = _("Файл есть на диске")
+            else:
+                state = _("Файл ещё не загружен")
+            if not movie["monitored"]:
+                state += " · " + _("не отслеживается")
+            detail = Gtk.Label(label=state, xalign=0)
+            detail.add_css_class("dim-label")
+            box.append(detail)
+            if movie["path"]:
+                path = Gtk.Label(label=movie["path"], xalign=0)
+                path.set_wrap(True)
+                path.add_css_class("dim-label")
+                box.append(path)
+            row.set_child(box)
+            self.radar_movies_list.append(row)
+            visible += 1
+        if visible == 0:
+            empty = Gtk.ListBoxRow()
+            label = Gtk.Label(
+                label=_("Ничего не найдено.") if query else _("Видеотека пуста. Нажми «Загрузить видеотеку»."),
+                margin_top=14, margin_bottom=14, margin_start=10, margin_end=10
+            )
+            label.set_wrap(True)
+            empty.set_child(label)
+            self.radar_movies_list.append(empty)
         return GLib.SOURCE_REMOVE
 
     def toggle_sidebar(self, _button=None):
