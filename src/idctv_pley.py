@@ -27,6 +27,13 @@ gi.require_version("Gst", "1.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gtk, GLib, Gst, Gio, Gdk, GdkPixbuf
 
+# WebKitGTK 6 provides an embedded browser for the Radarr application tab.
+try:
+    gi.require_version("WebKit", "6.0")
+    from gi.repository import WebKit
+except (ImportError, ValueError):
+    WebKit = None
+
 Gst.init(None)
 
 APP_ID = "com.bieskholodov.IdctvPley"
@@ -154,8 +161,11 @@ class IdcTvPley(Gtk.Application):
         self.window.set_resizable(True)
         self.window.connect("close-request", self._main_close_requested)
 
+        self.main_notebook = Gtk.Notebook()
+        self.main_notebook.set_scrollable(True)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.window.set_child(outer)
+        self.main_notebook.append_page(outer, Gtk.Label(label=_("Плеер")))
+        self.window.set_child(self.main_notebook)
         header = Gtk.HeaderBar()
         header.set_show_title_buttons(True)
         header.set_title_widget(Gtk.Label(label="IDC TV Player"))
@@ -489,17 +499,35 @@ class IdcTvPley(Gtk.Application):
         GLib.idle_add(self.scan_dlna, None)
 
     def open_radar_window(self, _button=None):
-        """Open the user's own Radarr web interface in the default browser."""
+        """Open Radarr as a separate tab inside the player application."""
         address = (self.radar_server_address or "http://192.168.100.16:7878").strip()
         if not address.startswith(("http://", "https://")):
             address = "http://" + address
-        try:
-            Gio.AppInfo.launch_default_for_uri(address)
-        except GLib.Error as exc:
-            dialog = Gtk.AlertDialog()
-            dialog.set_message(_("Не удалось открыть Radarr в браузере"))
-            dialog.set_detail(str(exc))
-            dialog.show(self.window)
+        if not hasattr(self, "radar_web_page"):
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            page.set_margin_top(8)
+            page.set_margin_bottom(8)
+            page.set_margin_start(8)
+            page.set_margin_end(8)
+            if WebKit is not None:
+                self.radar_web_view = WebKit.WebView()
+                self.radar_web_view.set_hexpand(True)
+                self.radar_web_view.set_vexpand(True)
+                self.radar_web_view.load_uri(address)
+                page.append(self.radar_web_view)
+            else:
+                message = Gtk.Label(label=_("Для встроенной вкладки Radarr установи WebKitGTK 6 (пакет gir1.2-webkit-6.0). Пока библиотека не установлена, сайт можно открыть в браузере."))
+                message.set_wrap(True)
+                page.append(message)
+                open_button = Gtk.Button(label=_("Открыть Radarr в браузере"))
+                open_button.connect("clicked", lambda _b: Gio.AppInfo.launch_default_for_uri(address))
+                page.append(open_button)
+            self.radar_web_page = page
+            self.main_notebook.append_page(page, Gtk.Label(label="Radarr"))
+        elif WebKit is not None:
+            self.radar_web_view.load_uri(address)
+        self.main_notebook.set_current_page(self.main_notebook.page_num(self.radar_web_page))
+        self.window.present()
 
     def _close_radar_window(self, window):
         self.radar_server_address = self.radar_address_entry.get_text().strip()
