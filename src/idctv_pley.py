@@ -303,7 +303,7 @@ class IdcTvPley(Gtk.Application):
         self.channel_info.set_margin_top(0)
         self.channel_info.set_margin_start(2)
         self.channel_info.set_margin_end(2)
-        self.channel_info_logo = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
+        self.channel_info_logo = Gtk.Image.new_from_icon_name("video-x-generic")
         self.channel_info_logo.set_pixel_size(36)
         self.channel_info_logo.set_size_request(44, 36)
         self.channel_info_logo.set_valign(Gtk.Align.CENTER)
@@ -811,7 +811,7 @@ class IdcTvPley(Gtk.Application):
                 row_box.set_margin_bottom(4)
                 row_box.set_margin_start(9)
                 row_box.set_margin_end(9)
-                logo_image = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
+                logo_image = Gtk.Image.new_from_icon_name("video-x-generic")
                 logo_image.set_pixel_size(128)
                 logo_image.set_size_request(160, 144)
                 logo_image.set_valign(Gtk.Align.CENTER)
@@ -874,7 +874,7 @@ class IdcTvPley(Gtk.Application):
         self.channel_info_title.set_text(channel.name)
         # Restore the fallback icon immediately, then load the channel logo
         # asynchronously. Missing artwork must never leave this area blank.
-        self.channel_info_logo.set_from_icon_name("video-x-generic-symbolic")
+        self.channel_info_logo.set_from_icon_name("video-x-generic")
         self.channel_info_logo.set_pixel_size(36)
         self._load_channel_logo(channel, self.channel_info_logo)
 
@@ -1112,7 +1112,7 @@ class IdcTvPley(Gtk.Application):
             box.set_margin_bottom(6)
             box.set_margin_start(9)
             box.set_margin_end(9)
-            icon = Gtk.Image.new_from_icon_name("video-x-generic-symbolic")
+            icon = Gtk.Image.new_from_icon_name("video-x-generic")
             icon.set_pixel_size(40)
             icon.set_size_request(112, 68)
             icon.set_valign(Gtk.Align.CENTER)
