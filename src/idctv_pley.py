@@ -1142,8 +1142,9 @@ class IdcTvPley(Gtk.Application):
             box.set_margin_start(9)
             box.set_margin_end(9)
             icon = Gtk.Image.new_from_icon_name("video-x-generic")
-            icon.set_pixel_size(40)
-            icon.set_size_request(112, 68)
+            # Larger movie posters in the video library (2× previous size).
+            icon.set_pixel_size(80)
+            icon.set_size_request(224, 136)
             icon.set_valign(Gtk.Align.CENTER)
             poster = getattr(video, "poster_path", "")
             if poster and os.path.isfile(poster):
