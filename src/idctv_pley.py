@@ -173,6 +173,10 @@ class IdcTvPley(Gtk.Application):
         self.playlist_label.set_wrap(True)
         self.playlist_label.set_halign(Gtk.Align.START)
         sidebar.append(self.playlist_label)
+        self.delete_playlist_button = Gtk.Button(label=_("Удалить плейлист"))
+        self.delete_playlist_button.set_halign(Gtk.Align.FILL)
+        self.delete_playlist_button.connect("clicked", self.confirm_delete_playlist)
+        sidebar.append(self.delete_playlist_button)
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         content.set_hexpand(True)
@@ -382,6 +386,56 @@ class IdcTvPley(Gtk.Application):
         self.populate_channels()
         labels = {"all": "Каналов", "favorites": "Каналов в избранном", "recent": "Недавно просмотрено"}
         self.status.set_text(f"{labels[self.view_mode]}: {len(self.visible_channels)}")
+
+    def confirm_delete_playlist(self, _button):
+        if not self.channels and not self.playlist_source and not self.playlist_cache_path.exists():
+            self.status.set_text(_("Нет загруженного плейлиста для удаления."))
+            return
+        dialog = Gtk.MessageDialog(
+            transient_for=self.window,
+            modal=True,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.CANCEL,
+            text=_("Удалить текущий плейлист?"),
+        )
+        dialog.set_secondary_text(
+            _("Плейлист будет удалён из приложения вместе с локальным кешем. Это действие нельзя отменить.")
+        )
+        dialog.add_button(_("Удалить"), Gtk.ResponseType.ACCEPT)
+        dialog.connect("response", self._delete_playlist_response)
+        dialog.present()
+
+    def _delete_playlist_response(self, dialog, response):
+        dialog.destroy()
+        if response != Gtk.ResponseType.ACCEPT:
+            return
+        removed_urls = {channel.url for channel in self.channels}
+        self.stop_player()
+        self.current_channel = None
+        self.channels = []
+        self.visible_channels = []
+        self.playlist_source = ""
+        self.playlist_title = ""
+        self.favorites.difference_update(removed_urls)
+        self.recent = [url for url in self.recent if url not in removed_urls]
+        self.recent_channels = [item for item in self.recent_channels if item.get("url") not in removed_urls]
+        self.playlist_label.set_text(_("Плейлист не загружен"))
+        if hasattr(self, "video_title"):
+            self.video_title.set_text(_("Нет выбранного канала"))
+        if hasattr(self, "video_hint"):
+            self.video_hint.set_text(_("Добавьте плейлист, чтобы начать просмотр."))
+        if hasattr(self, "video_placeholder"):
+            self.video_placeholder.set_visible(True)
+        if hasattr(self, "video_picture"):
+            self.video_picture.set_paintable(None)
+        try:
+            self.playlist_cache_path.unlink(missing_ok=True)
+        except OSError as exc:
+            self.status.set_text(_("Не удалось удалить кеш плейлиста: ") + str(exc))
+            return
+        self.populate_channels()
+        self._save_state()
+        self.status.set_text(_("Плейлист удалён."))
 
     def choose_playlist(self, _button):
         dialog = Gtk.FileChooserNative.new(_("Открыть IPTV-плейлист"), self.window, Gtk.FileChooserAction.OPEN, _("Открыть"), _("Отмена"))
