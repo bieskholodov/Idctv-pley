@@ -124,41 +124,7 @@ class IdcTvPley(Gtk.Application):
         header.set_title_widget(Gtk.Label(label="IDC TV Player"))
         self.window.set_titlebar(header)
 
-        # Dark modern theme inspired by the selected mockup; GTK-native and non-invasive.
-        theme_css = Gtk.CssProvider()
-        theme_css.load_from_data(b"""
-            window, window.background { background-color: #0b1220; color: #e7edf8; }
-            headerbar { background-color: #111a29; color: #f1f5fc; border-bottom: 1px solid #263449; box-shadow: none; }
-            headerbar label { color: #f1f5fc; font-weight: 600; }
-            box.sidebar { background-color: #111a29; border-right: 1px solid #263449; }
-            label { color: #e7edf8; }
-            label.dim-label { color: #91a2bb; }
-            button { color: #e8eef9; background-image: none; background-color: #1b293c; border: 1px solid #2c3d55; border-radius: 9px; padding: 7px 11px; }
-            button:hover { background-color: #263850; border-color: #3c5677; }
-            button:active, button:checked { background-color: #1769d2; color: #ffffff; }
-            button.suggested-action { background-color: #1675f5; color: #ffffff; border-color: #2f86ff; }
-            entry, searchentry { color: #e8eef9; background-color: #172337; border: 1px solid #2a3b53; border-radius: 10px; caret-color: #64a7ff; }
-            entry:focus, searchentry:focus { border-color: #3488ff; }
-            list, listview, listbox { color: #e7edf8; background-color: #101a29; }
-            listbox row { background-color: transparent; border-radius: 8px; margin: 2px 4px; }
-            listbox row:hover { background-color: #1b2a3e; }
-            listbox row:selected { background-color: #164e9c; color: #ffffff; }
-            scrolledwindow { background-color: #101a29; border: 1px solid #26364b; border-radius: 11px; }
-            .channel-list { background-color: #101a29; }
-            .video-frame { background-color: #05080e; border: 1px solid #26364b; border-radius: 12px; }
-            .player-controls { background-color: #111a29; border: 1px solid #263449; border-radius: 11px; padding: 7px; }
-            .player-controls button { min-height: 34px; padding: 6px 9px; }
-            .sidebar-nav { min-height: 38px; padding: 7px 8px; font-size: 12px; }
-            separator { background-color: #263449; }
-            paned > separator { background-color: #263449; min-width: 5px; }
-            checkbutton, checkbutton label { color: #e7edf8; }
-            scale trough { background-color: #2a3b53; border-radius: 5px; }
-            scale highlight { background-color: #2783ff; border-radius: 5px; }
-            scale slider { background-color: #dce9ff; border: 1px solid #2783ff; }
-        """)
-        Gtk.StyleContext.add_provider_for_display(
-            self.window.get_display(), theme_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
+        # Use the standard Debian GNOME theme; keep the symmetrical widget layout below.
 
         import_button = Gtk.Button(label=_("＋ Плейлист"))
         import_button.connect("clicked", self.choose_playlist)
