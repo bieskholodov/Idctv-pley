@@ -643,6 +643,7 @@ class IdcTvPley(Gtk.Application):
                     label.set_markup(f"<b>{escape(arrow + name)}</b>")
                 for channel_row in rows:
                     channel_row.set_visible(now_expanded)
+                self._save_state()
 
             toggle.connect("clicked", toggle_group)
 
@@ -976,6 +977,8 @@ class IdcTvPley(Gtk.Application):
             self.saved_renderer_name = str(state.get("selected_renderer_name", ""))
             self.sync_volume = bool(state.get("sync_volume", True))
             self.group_order = [str(name) for name in state.get("group_order", []) if isinstance(name, str)]
+            saved_expanded = state.get("group_expanded", {})
+            self._group_expanded = {str(name): bool(value) for name, value in saved_expanded.items()} if isinstance(saved_expanded, dict) else {}
         except (OSError, ValueError, TypeError):
             self.favorites = set()
             self.recent = []
@@ -987,6 +990,7 @@ class IdcTvPley(Gtk.Application):
             self.saved_renderer_name = ""
             self.sync_volume = True
             self.group_order = []
+            self._group_expanded = {}
 
     def _save_state(self):
         try:
@@ -1003,6 +1007,7 @@ class IdcTvPley(Gtk.Application):
                 "selected_renderer_name": self.saved_renderer_name,
                 "sync_volume": self.sync_volume,
                 "group_order": self.group_order,
+                "group_expanded": self._group_expanded,
             }, ensure_ascii=False, indent=2), encoding="utf-8")
             temporary.replace(self.state_path)
         except OSError as exc:
