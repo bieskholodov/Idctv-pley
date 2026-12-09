@@ -1571,6 +1571,11 @@ class IdcTvPley(Gtk.Application):
             if not pipeline or not sink:
                 raise RuntimeError("Не найден GStreamer playbin или gtk4paintablesink. Установите gstreamer1.0-gtk4.")
             pipeline.set_property("video-sink", sink)
+            # Subtitles are off by default for every new stream. Users can
+            # enable a specific track from the subtitle dropdown.
+            text_flag = 1 << 2  # GstPlayFlags.TEXT
+            pipeline_flags = int(pipeline.get_property("flags"))
+            pipeline.set_property("flags", pipeline_flags & ~text_flag)
             pipeline.set_property("uri", channel.url)
             bus = pipeline.get_bus()
             bus.add_signal_watch()
@@ -1727,7 +1732,11 @@ class IdcTvPley(Gtk.Application):
                 if 0 <= current_audio < audio_count:
                     self.audio_track_dropdown.set_selected(current_audio)
                 current_text = int(pipeline.get_property("current-text"))
-                self.subtitle_track_dropdown.set_selected(current_text + 1 if 0 <= current_text < text_count else 0)
+                text_flag = 1 << 2  # GstPlayFlags.TEXT
+                text_enabled = bool(int(pipeline.get_property("flags")) & text_flag)
+                self.subtitle_track_dropdown.set_selected(
+                    current_text + 1 if text_enabled and 0 <= current_text < text_count else 0
+                )
             except (TypeError, AttributeError, ValueError, GLib.Error):
                 self.subtitle_track_dropdown.set_selected(0)
             self._updating_track_controls = False
