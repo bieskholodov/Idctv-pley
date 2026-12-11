@@ -182,13 +182,16 @@ class EmbeddedMPVArea(Gtk.GLArea):
         if not self.render_context:
             return False
         try:
-            rect = self.get_allocated_size()[0]
-            scale = self.get_scale_factor()
+            # Gtk.Widget in GTK 4 exposes get_width()/get_height();
+            # get_allocated_size() was removed from the GTK 4 API.
+            width = max(1, self.get_width())
+            height = max(1, self.get_height())
+            scale = max(1, self.get_scale_factor())
             framebuffer = int(_GL.glGetIntegerv(_GL.GL_DRAW_FRAMEBUFFER_BINDING))
             self.render_context.render(
                 flip_y=True,
-                opengl_fbo={"fbo": framebuffer, "w": max(1, rect.width * scale),
-                            "h": max(1, rect.height * scale)}
+                opengl_fbo={"fbo": framebuffer, "w": width * scale,
+                            "h": height * scale}
             )
             return True
         except Exception as exc:
