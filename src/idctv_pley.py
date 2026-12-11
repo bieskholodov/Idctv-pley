@@ -2233,17 +2233,27 @@ class IdcTvPley(Gtk.Application):
         self.stop_player()
         self.video_title.set_text(channel.name)
         self.video_hint.set_text("Подключение к потоку…")
+        if mpv is None or _GL is None:
+            self.video_hint.set_text("MPV не установлен. Нужны mpv, libmpv2, python3-mpv, python3-opengl и libepoxy0.")
+            self.status.set_text("Не удалось запустить поток: не найдены компоненты MPV/OpenGL.")
+            return
+        # A hidden Gtk.GLArea is not realized, and make_current() cannot
+        # initialize libmpv on an unrealized widget. Show it first and let GTK
+        # emit the real "realize" signal before starting playback.
+        self.mpv_area.set_visible(True)
+        GLib.timeout_add(50, self._start_mpv_channel, channel)
+
+    def _start_mpv_channel(self, channel):
+        if self.current_channel is not channel:
+            return GLib.SOURCE_REMOVE
+        if not self.mpv_area.get_realized():
+            return GLib.SOURCE_CONTINUE
         try:
-            if mpv is None or _GL is None:
-                raise RuntimeError("MPV не установлен. Установите пакеты mpv, libmpv2, python3-mpv и python3-opengl.")
             if not self.mpv_area.mpv:
-                self.mpv_area._on_realize(self.mpv_area)
-            if not self.mpv_area.mpv:
-                raise RuntimeError("Не удалось инициализировать встроенный MPV/OpenGL. Проверьте наличие libepoxy и поддержку OpenGL.")
+                raise RuntimeError("Встроенный MPV не инициализирован. Проверьте сообщение [IDCTV-MPV] Initialization failed в терминале.")
             self.mpv_area.play_uri(channel.url)
             self.mpv_player = self.mpv_area.mpv
-            self.player_pipeline = self.mpv_player  # compatibility sentinel for shared controls
-            self.mpv_area.set_visible(True)
+            self.player_pipeline = self.mpv_player
             self.video_picture.set_visible(False)
             self.video_placeholder.set_visible(False)
             self.player_paused = False
@@ -2266,10 +2276,15 @@ class IdcTvPley(Gtk.Application):
             self.video_hint.set_text("Встроенное воспроизведение MPV. Буфер сети — до 30 секунд.")
             self.status.set_text(f"Воспроизводится: {channel.name}")
         except Exception as exc:
-            self.stop_player()
-            self.video_title.set_text(channel.name)
+            self.mpv_player = None
+            self.player_pipeline = None
+            self.mpv_area.set_visible(False)
+            self.video_picture.set_visible(True)
+            self.video_placeholder.set_visible(True)
             self.video_hint.set_text(str(exc))
             self.status.set_text(f"Не удалось запустить поток: {exc}")
+            print(f"[IDCTV-MPV] Playback start failed: {exc}", flush=True)
+        return GLib.SOURCE_REMOVE
 
     def _audio_track_selected(self, dropdown, _pspec):
         if self._updating_track_controls or not self.player_pipeline:
