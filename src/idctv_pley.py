@@ -124,6 +124,9 @@ class IdcTvPley(Gtk.Application):
         self.recent = []
         self.recent_channels = []
         self.video_folders = []
+        # Preserve GVfs remote URIs so SMB shares can be mounted at startup.
+        self.video_folder_uris = {}
+        self._video_mount_retry_count = 0
         self.library_videos = []
         self.video_recent = []
         self.view_mode = "all"
@@ -494,6 +497,9 @@ class IdcTvPley(Gtk.Application):
         self.refresh_audio()
         self.window.present()
         GLib.idle_add(self._restore_saved_playlist)
+        # Start mounting/scanning the video library without requiring the user
+        # to open the network share in the file manager first.
+        GLib.idle_add(self.refresh_video_library)
         # Discover DLNA renderers automatically after the main window is shown.
         # This restores the saved TV selection without requiring the Sound/DLNA panel to be opened.
         GLib.idle_add(self.scan_dlna, None)
@@ -1472,12 +1478,16 @@ class IdcTvPley(Gtk.Application):
         if response == Gtk.ResponseType.ACCEPT:
             selected = chooser.get_file()
             folder = selected.get_path() if selected else None
-            if folder and os.path.isdir(folder):
+            uri = selected.get_uri() if selected else ""
+            if folder:
                 folder = os.path.abspath(folder)
                 if folder not in self.video_folders:
                     self.video_folders.append(folder)
                     self.video_folders.sort(key=str.casefold)
-                    self._save_state()
+                if uri.startswith(("smb://", "sftp://", "dav://", "davs://", "ftp://")):
+                    self.video_folder_uris[folder] = uri
+                self._save_state()
+                self._video_mount_retry_count = 0
                 self.refresh_video_library()
         chooser.destroy()
 
@@ -1548,6 +1558,15 @@ class IdcTvPley(Gtk.Application):
             found = {}
             try:
                 for folder in folders:
+                    # GVfs mounts created from the file manager disappear at
+                    # logout/reboot. Ask GVfs to mount the saved remote URI first.
+                    remote_uri = self.video_folder_uris.get(folder, "")
+                    if remote_uri and remote_uri.startswith(("smb://", "sftp://", "dav://", "davs://", "ftp://")):
+                        try:
+                            subprocess.run(["gio", "mount", remote_uri], stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, timeout=25, check=False)
+                        except (OSError, subprocess.TimeoutExpired):
+                            pass
                     if not os.path.isdir(folder):
                         continue
                     for root, dirs, files in os.walk(folder, followlinks=False):
@@ -1588,7 +1607,17 @@ class IdcTvPley(Gtk.Application):
         self._video_scan_running = False
         if hasattr(self, "video_refresh_button"):
             self.video_refresh_button.set_sensitive(True)
-        self.library_videos = sorted(found.values(), key=lambda item: item.name.casefold())
+        # If a GVfs mount is not ready yet, keep the previous library visible
+        # and retry instead of presenting a misleading empty library.
+        unavailable = [folder for folder in self.video_folders if not os.path.isdir(folder)]
+        if not found and unavailable and self._video_mount_retry_count < 12:
+            self._video_mount_retry_count += 1
+            if hasattr(self, "status"):
+                self.status.set_text(_("Ожидание подключения сетевой папки… повторная попытка %(n)d/12") % {"n": self._video_mount_retry_count})
+            GLib.timeout_add_seconds(5, self.refresh_video_library)
+            return GLib.SOURCE_REMOVE
+        if found or not unavailable or not self.library_videos:
+            self.library_videos = sorted(found.values(), key=lambda item: item.name.casefold())
         if error:
             self.status.set_text(_("Ошибка сканирования видеотеки: ") + error)
         elif self.view_mode == "videos":
@@ -2281,6 +2310,9 @@ class IdcTvPley(Gtk.Application):
             self._group_expanded = {str(name): bool(value) for name, value in saved_expanded.items()} if isinstance(saved_expanded, dict) else {}
             self.sidebar_visible = bool(state.get("sidebar_visible", True))
             self.video_folders = [os.path.abspath(path) for path in state.get("video_folders", []) if isinstance(path, str)]
+            saved_uris = state.get("video_folder_uris", {})
+            self.video_folder_uris = {os.path.abspath(path): uri for path, uri in saved_uris.items()
+                                      if isinstance(path, str) and isinstance(uri, str)} if isinstance(saved_uris, dict) else {}
             self.video_recent = [item for item in state.get("video_recent", []) if isinstance(item, dict) and item.get("url")][:100]
             self.video_positions = {str(k): max(0, int(v)) for k, v in state.get("video_positions", {}).items() if isinstance(k, str) and isinstance(v, (int, float))}
         except (OSError, ValueError, TypeError):
@@ -2299,6 +2331,7 @@ class IdcTvPley(Gtk.Application):
             self._group_expanded = {}
             self.sidebar_visible = True
             self.video_folders = []
+            self.video_folder_uris = {}
             self.video_recent = []
             self.video_positions = {}
 
@@ -2322,6 +2355,7 @@ class IdcTvPley(Gtk.Application):
                 "group_expanded": self._group_expanded,
                 "sidebar_visible": getattr(self, "sidebar_visible", True),
                 "video_folders": self.video_folders,
+                "video_folder_uris": self.video_folder_uris,
                 "video_recent": self.video_recent[:100],
                 "video_positions": self.video_positions,
             }, ensure_ascii=False, indent=2), encoding="utf-8")
