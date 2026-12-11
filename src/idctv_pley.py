@@ -519,6 +519,7 @@ class IdcTvPley(Gtk.Application):
         split.set_end_child(right)
         self.video_area = Gtk.Overlay()
         motion = Gtk.EventControllerMotion.new()
+        motion.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         motion.connect("motion", self._fullscreen_mouse_motion)
         self.window.add_controller(motion)
         self.video_area.set_hexpand(True)
@@ -528,6 +529,12 @@ class IdcTvPley(Gtk.Application):
         # CONTAIN prevents the picture from being stretched when the pane resizes.
         self.video_area.set_size_request(240, 135)
         self.video_area.add_css_class("video-surface")
+        # Track movement directly over the video surface as well as the window:
+        # GTK event propagation over GLArea-backed video can otherwise miss it.
+        video_motion = Gtk.EventControllerMotion.new()
+        video_motion.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        video_motion.connect("motion", self._fullscreen_mouse_motion)
+        self.video_area.add_controller(video_motion)
         self.video_picture = Gtk.Picture()
         self.video_picture.set_hexpand(True)
         self.video_picture.set_vexpand(True)
@@ -2382,8 +2389,10 @@ class IdcTvPley(Gtk.Application):
         if source:
             GLib.source_remove(source)
         if self.is_fullscreen:
-            self._fullscreen_seek_hide_source = GLib.timeout_add_seconds(
-                3, self._hide_fullscreen_seek_row
+            # Use a millisecond timeout so it is reliably restarted on
+            # every motion event, rather than waiting for a coarse second tick.
+            self._fullscreen_seek_hide_source = GLib.timeout_add(
+                3000, self._hide_fullscreen_seek_row
             )
 
     def _hide_fullscreen_seek_row(self):
