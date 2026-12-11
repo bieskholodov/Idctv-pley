@@ -516,6 +516,9 @@ class IdcTvPley(Gtk.Application):
         right.set_size_request(0, 0)
         split.set_end_child(right)
         self.video_area = Gtk.Overlay()
+        motion = Gtk.EventControllerMotion.new()
+        motion.connect("motion", self._fullscreen_mouse_motion)
+        self.window.add_controller(motion)
         self.video_area.set_hexpand(True)
         self.video_area.set_vexpand(True)
         self.video_area.set_valign(Gtk.Align.FILL)
@@ -581,6 +584,8 @@ class IdcTvPley(Gtk.Application):
         self.fullscreen_window = None
         self.fullscreen_parent = right
         self._fullscreen_saved_visibility = None
+        self._fullscreen_seek_hide_source = None
+        self._fullscreen_seek_visible = True
         # Keep the player's original layout slot occupied while the video is
         # shown in a separate fullscreen window. This prevents the controls
         # from being reallocated into the video area's space on return.
@@ -2269,6 +2274,9 @@ class IdcTvPley(Gtk.Application):
             self._fullscreen_saved_tabs = self.main_notebook.get_show_tabs()
             self.main_notebook.set_show_tabs(False)
         self.is_fullscreen = True
+        self.seek_row.set_visible(True)
+        self._fullscreen_seek_visible = True
+        self._schedule_fullscreen_seek_hide()
         self.window.fullscreen()
         self.window.present()
         if hasattr(self, "mpv_area"):
@@ -2351,10 +2359,42 @@ class IdcTvPley(Gtk.Application):
         elif button == 9:
             self.play_adjacent_channel(1)
 
+    def _fullscreen_mouse_motion(self, _controller, _x, _y):
+        """Reveal the seek bar on mouse movement and hide it after inactivity."""
+        if not self.is_fullscreen or not hasattr(self, "seek_row"):
+            return
+        if not self._fullscreen_seek_visible:
+            self.seek_row.set_visible(True)
+            self._fullscreen_seek_visible = True
+        self._schedule_fullscreen_seek_hide()
+
+    def _schedule_fullscreen_seek_hide(self):
+        source = getattr(self, "_fullscreen_seek_hide_source", None)
+        if source:
+            GLib.source_remove(source)
+        if self.is_fullscreen:
+            self._fullscreen_seek_hide_source = GLib.timeout_add_seconds(
+                3, self._hide_fullscreen_seek_row
+            )
+
+    def _hide_fullscreen_seek_row(self):
+        self._fullscreen_seek_hide_source = None
+        if self.is_fullscreen and hasattr(self, "seek_row"):
+            self.seek_row.set_visible(False)
+            self._fullscreen_seek_visible = False
+        return GLib.SOURCE_REMOVE
+
     def _leave_fullscreen(self):
         if not self.window:
             self.is_fullscreen = False
             return
+        source = getattr(self, "_fullscreen_seek_hide_source", None)
+        if source:
+            GLib.source_remove(source)
+            self._fullscreen_seek_hide_source = None
+        if hasattr(self, "seek_row"):
+            self.seek_row.set_visible(True)
+        self._fullscreen_seek_visible = True
         self.window.unfullscreen()
         self.is_fullscreen = False
         self.window.remove_css_class("fullscreen-video")
