@@ -118,6 +118,69 @@ class EmbeddedMPVArea(Gtk.GLArea):
         self.connect("unrealize", self._on_unrealize)
         self.connect("render", self._on_render)
 
+        # Keep keyboard and mouse interaction available when the embedded
+        # GL surface covers the normal Gtk.Picture widget.
+        self.set_focusable(True)
+        keys = Gtk.EventControllerKey.new()
+        keys.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(keys)
+
+        scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        scroll.connect("scroll", self._on_scroll)
+        self.add_controller(scroll)
+
+        clicks = Gtk.GestureClick.new()
+        clicks.set_button(1)
+        clicks.connect("pressed", self._on_clicked)
+        self.add_controller(clicks)
+
+        mouse_buttons = Gtk.GestureClick.new()
+        mouse_buttons.set_button(0)
+        mouse_buttons.connect("pressed", self._on_mouse_button)
+        self.add_controller(mouse_buttons)
+
+    def _on_key_pressed(self, _controller, keyval, _keycode, _state):
+        # Space toggles pause; left/right retain the app's previous/next
+        # channel shortcuts. Escape leaves fullscreen mode.
+        if keyval in (32, 65307):  # Space / Escape
+            if keyval == 32:
+                if self.get_visible() and getattr(self, "owner", None):
+                    self.owner.toggle_player_pause()
+                return True
+            owner = getattr(self, "owner", None)
+            if owner and owner.is_fullscreen:
+                owner._leave_fullscreen()
+                return True
+        owner = getattr(self, "owner", None)
+        if owner and keyval in (65361, 65363) and owner.current_channel:
+            owner.play_adjacent_channel(-1 if keyval == 65361 else 1)
+            return True
+        return False
+
+    def _on_scroll(self, _controller, _dx, dy):
+        owner = getattr(self, "owner", None)
+        if owner and dy:
+            owner.change_volume(5 if dy < 0 else -5)
+            return True
+        return False
+
+    def _on_clicked(self, _gesture, n_press, _x, _y):
+        owner = getattr(self, "owner", None)
+        if owner:
+            self.grab_focus()
+            if n_press == 2:
+                owner.toggle_fullscreen()
+
+    def _on_mouse_button(self, gesture, _n_press, _x, _y):
+        owner = getattr(self, "owner", None)
+        if not owner:
+            return
+        button = gesture.get_current_button()
+        if button == 8:
+            owner.play_adjacent_channel(-1)
+        elif button == 9:
+            owner.play_adjacent_channel(1)
+
     def _on_realize(self, _area):
         if mpv is None or _GL is None or _GL_platform is None:
             return
@@ -446,6 +509,7 @@ class IdcTvPley(Gtk.Application):
         self.video_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         self.video_area.set_child(self.video_picture)
         self.mpv_area = EmbeddedMPVArea()
+        self.mpv_area.owner = self
         self.mpv_area.set_visible(False)
         self.video_area.add_overlay(self.mpv_area)
         self.video_placeholder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
