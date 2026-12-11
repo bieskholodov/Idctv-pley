@@ -384,6 +384,7 @@ class IdcTvPley(Gtk.Application):
         self.main_notebook.append_page(outer, Gtk.Label(label=_("Плеер")))
         self.window.set_child(self.main_notebook)
         header = Gtk.HeaderBar()
+        self.headerbar = header
         header.set_show_title_buttons(True)
         header.set_title_widget(Gtk.Label(label="IDC TV Player"))
         self.window.set_titlebar(header)
@@ -497,6 +498,7 @@ class IdcTvPley(Gtk.Application):
         split.set_shrink_end_child(True)
         content.append(split)
         channel_scroll = Gtk.ScrolledWindow()
+        self.channel_scroll = channel_scroll
         channel_scroll.set_min_content_width(125)
         channel_scroll.set_propagate_natural_width(False)
         self.channel_list = Gtk.ListBox()
@@ -576,6 +578,7 @@ class IdcTvPley(Gtk.Application):
         self.is_fullscreen = False
         self.fullscreen_window = None
         self.fullscreen_parent = right
+        self._fullscreen_saved_visibility = None
         # Keep the player's original layout slot occupied while the video is
         # shown in a separate fullscreen window. This prevents the controls
         # from being reallocated into the video area's space on return.
@@ -2210,11 +2213,34 @@ class IdcTvPley(Gtk.Application):
             self._leave_fullscreen()
             return
 
+        # Keep the MPV GLArea in the same widget hierarchy, but hide all
+        # surrounding UI so the video itself gets the whole fullscreen area.
+        widgets = [
+            getattr(self, "sidebar", None),
+            getattr(self, "channel_scroll", None),
+            getattr(self, "channel_info", None),
+            getattr(self, "player_controls", None),
+            getattr(self, "search", None),
+            getattr(self, "status", None),
+            getattr(self, "headerbar", None),
+        ]
+        self._fullscreen_saved_visibility = [
+            (widget, widget.get_visible()) for widget in widgets if widget is not None
+        ]
+        for widget, _was_visible in self._fullscreen_saved_visibility:
+            widget.set_visible(False)
+        if hasattr(self, "main_notebook"):
+            self._fullscreen_saved_tabs = self.main_notebook.get_show_tabs()
+            self.main_notebook.set_show_tabs(False)
         self.is_fullscreen = True
         self.window.fullscreen()
         self.window.present()
         if hasattr(self, "mpv_area"):
             self.mpv_area.grab_focus()
+        if hasattr(self, "video_area"):
+            self.video_area.set_hexpand(True)
+            self.video_area.set_vexpand(True)
+        GLib.idle_add(self._fullscreen_resize_video)
 
     def _fullscreen_close_requested(self, _window):
         self._leave_fullscreen()
@@ -2295,9 +2321,27 @@ class IdcTvPley(Gtk.Application):
             return
         self.window.unfullscreen()
         self.is_fullscreen = False
+        for widget, was_visible in (self._fullscreen_saved_visibility or []):
+            widget.set_visible(was_visible)
+        self._fullscreen_saved_visibility = None
+        if hasattr(self, "main_notebook") and hasattr(self, "_fullscreen_saved_tabs"):
+            self.main_notebook.set_show_tabs(self._fullscreen_saved_tabs)
         self.window.present()
+        self.window.queue_resize()
+        if hasattr(self, "video_area"):
+            self.video_area.queue_resize()
         if hasattr(self, "mpv_area"):
             self.mpv_area.grab_focus()
+
+    def _fullscreen_resize_video(self):
+        if not self.is_fullscreen or not self.window:
+            return GLib.SOURCE_REMOVE
+        self.window.queue_resize()
+        if hasattr(self, "video_area"):
+            self.video_area.queue_resize()
+        if hasattr(self, "mpv_area"):
+            self.mpv_area.queue_render()
+        return GLib.SOURCE_REMOVE
 
     def play_selected(self, _button=None):
         row = self.channel_list.get_selected_row()
