@@ -2,6 +2,9 @@
 """IDC TV Player: IPTV M3U player prototype and DLNA/audio controls."""
 
 import gettext
+import ctypes
+import ctypes.util
+import locale
 import hashlib
 import json
 import os
@@ -26,6 +29,13 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gst", "1.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gtk, GLib, Gst, Gio, Gdk, GdkPixbuf
+
+try:
+    import mpv
+    from OpenGL import GL as _GL
+except ImportError:
+    mpv = None
+    _GL = None
 
 # WebKitGTK 6 provides an embedded browser for the Radarr application tab.
 try:
@@ -89,6 +99,112 @@ def parse_m3u(text):
     return channels
 
 
+class EmbeddedMPVArea(Gtk.GLArea):
+    """Render libmpv into GTK's OpenGL surface, keeping video inside the app window."""
+
+    def __init__(self):
+        super().__init__()
+        self.set_hexpand(True)
+        self.set_vexpand(True)
+        self.set_auto_render(False)
+        self.set_required_version(3, 2)
+        self.mpv = None
+        self.render_context = None
+        self._proc_callback = None
+        self._epoxy = None
+        self.connect("realize", self._on_realize)
+        self.connect("unrealize", self._on_unrealize)
+        self.connect("render", self._on_render)
+
+    def _on_realize(self, _area):
+        if mpv is None or _GL is None:
+            return
+        self.make_current()
+        error = self.get_error()
+        if error:
+            print(f"[IDCTV-MPV] GTK GLArea error: {error}", flush=True)
+            return
+        try:
+            locale.setlocale(locale.LC_NUMERIC, "C")
+            epoxy_path = ctypes.util.find_library("epoxy")
+            if not epoxy_path:
+                raise RuntimeError("Не найдена libepoxy для встроенного рендеринга MPV.")
+            self._epoxy = ctypes.CDLL(epoxy_path)
+            get_proc = self._epoxy.epoxy_get_proc_address
+            get_proc.argtypes = [ctypes.c_char_p]
+            get_proc.restype = ctypes.c_void_p
+            callback_type = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)
+            self._proc_callback = callback_type(lambda _ctx, name: get_proc(name))
+            self.mpv = mpv.MPV(
+                vo="libmpv", hwdec="auto-safe", keep_open="yes",
+                cache="yes", **{"cache-secs": 30, "demuxer-readahead-secs": 30,
+                                "demuxer-max-bytes": "128MiB", "sub-auto": "no",
+                                "sid": "no", "input-default-bindings": "no",
+                                "input-vo-keyboard": "no", "osc": "no"}
+            )
+            self.render_context = mpv.MpvRenderContext(
+                self.mpv, "opengl",
+                opengl_init_params={"get_proc_address": mpv.MpvGlGetProcAddressFn(self._proc_callback)}
+            )
+            self.render_context.update_cb = self._frame_ready
+        except Exception as exc:
+            print(f"[IDCTV-MPV] Initialization failed: {exc}", flush=True)
+            if self.render_context:
+                try:
+                    self.render_context.free()
+                except Exception:
+                    pass
+                self.render_context = None
+            if self.mpv:
+                try:
+                    self.mpv.terminate()
+                except Exception:
+                    pass
+                self.mpv = None
+
+    def _frame_ready(self):
+        GLib.idle_add(self.queue_render, priority=GLib.PRIORITY_HIGH_IDLE)
+
+    def _on_render(self, _area, _context):
+        if not self.render_context:
+            return False
+        try:
+            rect = self.get_allocated_size()[0]
+            scale = self.get_scale_factor()
+            framebuffer = int(_GL.glGetIntegerv(_GL.GL_DRAW_FRAMEBUFFER_BINDING))
+            self.render_context.render(
+                flip_y=True,
+                opengl_fbo={"fbo": framebuffer, "w": max(1, rect.width * scale),
+                            "h": max(1, rect.height * scale)}
+            )
+            return True
+        except Exception as exc:
+            print(f"[IDCTV-MPV] Render failed: {exc}", flush=True)
+            return False
+
+    def play_uri(self, uri):
+        if not self.mpv:
+            raise RuntimeError("Встроенный MPV не инициализирован. Проверьте пакеты python3-mpv, python3-opengl и libepoxy.")
+        self.mpv.play(uri)
+
+    def close_player(self):
+        if self.render_context:
+            try:
+                self.render_context.free()
+            except Exception:
+                pass
+            self.render_context = None
+        if self.mpv:
+            try:
+                self.mpv.terminate()
+            except Exception:
+                pass
+            self.mpv = None
+
+    def _on_unrealize(self, _area):
+        self.close_player()
+
+
 class IdcTvPley(Gtk.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID)
@@ -102,6 +218,8 @@ class IdcTvPley(Gtk.Application):
         self._current_logo_jobs = set()
         self.current_channel = None
         self.player_pipeline = None
+        self.mpv_player = None
+        self.mpv_area = None
         self.video_sink = None
         self.player_bus = None
         self.player_paused = False
@@ -311,6 +429,9 @@ class IdcTvPley(Gtk.Application):
         self.video_picture.set_can_shrink(True)
         self.video_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         self.video_area.set_child(self.video_picture)
+        self.mpv_area = EmbeddedMPVArea()
+        self.mpv_area.set_visible(False)
+        self.video_area.add_overlay(self.mpv_area)
         self.video_placeholder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.video_placeholder.set_halign(Gtk.Align.CENTER)
         self.video_placeholder.set_valign(Gtk.Align.CENTER)
@@ -2113,41 +2234,17 @@ class IdcTvPley(Gtk.Application):
         self.video_title.set_text(channel.name)
         self.video_hint.set_text("Подключение к потоку…")
         try:
-            pipeline = Gst.ElementFactory.make("playbin", "idctv-player")
-            sink = Gst.ElementFactory.make("gtk4paintablesink", "idctv-video-sink")
-            if not pipeline or not sink:
-                raise RuntimeError("Не найден GStreamer playbin или gtk4paintablesink. Установите gstreamer1.0-gtk4.")
-            pipeline.set_property("video-sink", sink)
-            # Give network streams a larger read-ahead buffer to reduce brief
-            # freezes caused by Wi-Fi/NAS/Internet throughput fluctuations.
-            # Keep local-file playback unchanged, and check properties so this
-            # remains compatible with GStreamer builds exposing different APIs.
-            if urlparse(channel.url).scheme.lower() not in ("", "file"):
-                try:
-                    if pipeline.find_property("buffer-duration"):
-                        pipeline.set_property("buffer-duration", 10 * Gst.SECOND)
-                    if pipeline.find_property("buffer-size"):
-                        pipeline.set_property("buffer-size", 8 * 1024 * 1024)
-                except (TypeError, ValueError, GLib.Error) as buffer_error:
-                    print(f"[IDCTV-BUFFER] Could not configure network buffer: {buffer_error}", flush=True)
-            # Subtitles are off by default for every new stream. Users can
-            # enable a specific track from the subtitle dropdown.
-            text_flag = 1 << 2  # GstPlayFlags.TEXT
-            pipeline_flags = int(pipeline.get_property("flags"))
-            pipeline.set_property("flags", pipeline_flags & ~text_flag)
-            pipeline.set_property("uri", channel.url)
-            bus = pipeline.get_bus()
-            bus.add_signal_watch()
-            bus.connect("message", self._on_player_message)
-            self.player_pipeline = pipeline
-            self.video_sink = sink
-            self.player_bus = bus
-            result = pipeline.set_state(Gst.State.PLAYING)
-            if result == Gst.StateChangeReturn.FAILURE:
-                raise RuntimeError("GStreamer не смог запустить воспроизведение этого потока.")
-            paintable = sink.get_property("paintable")
-            if paintable:
-                self.video_picture.set_paintable(paintable)
+            if mpv is None or _GL is None:
+                raise RuntimeError("MPV не установлен. Установите пакеты mpv, libmpv2, python3-mpv и python3-opengl.")
+            if not self.mpv_area.mpv:
+                self.mpv_area._on_realize(self.mpv_area)
+            if not self.mpv_area.mpv:
+                raise RuntimeError("Не удалось инициализировать встроенный MPV/OpenGL. Проверьте наличие libepoxy и поддержку OpenGL.")
+            self.mpv_area.play_uri(channel.url)
+            self.mpv_player = self.mpv_area.mpv
+            self.player_pipeline = self.mpv_player  # compatibility sentinel for shared controls
+            self.mpv_area.set_visible(True)
+            self.video_picture.set_visible(False)
             self.video_placeholder.set_visible(False)
             self.player_paused = False
             self.pause_button.set_label(_("Ⅱ Пауза"))
@@ -2166,8 +2263,8 @@ class IdcTvPley(Gtk.Application):
                 resume = self.video_positions.get(channel.url, 0)
                 if resume > 5:
                     GLib.timeout_add(1200, self._resume_video_position, resume)
-            self.video_hint.set_text("Встроенное воспроизведение GStreamer. Используйте ползунок для перемотки.")
-            self.status.set_text(f"Подключение: {channel.name}")
+            self.video_hint.set_text("Встроенное воспроизведение MPV. Буфер сети — до 30 секунд.")
+            self.status.set_text(f"Воспроизводится: {channel.name}")
         except Exception as exc:
             self.stop_player()
             self.video_title.set_text(channel.name)
@@ -2178,57 +2275,38 @@ class IdcTvPley(Gtk.Application):
         if self._updating_track_controls or not self.player_pipeline:
             return
         selected = dropdown.get_selected()
-        if selected != Gtk.INVALID_LIST_POSITION and selected < self._audio_track_count:
-            try:
-                self.player_pipeline.set_property("current-audio", selected)
-            except (TypeError, AttributeError):
-                pass
-
-    def _subtitle_track_selected(self, dropdown, _pspec):
-        selected = dropdown.get_selected()
-        print(
-            "[IDCTV-SUBTITLE] handler-enter selected=%s updating=%s pipeline=%s"
-            % (selected, self._updating_track_controls, bool(self.player_pipeline)),
-            flush=True,
-        )
-        if self._updating_track_controls or not self.player_pipeline:
-            return
         if selected == Gtk.INVALID_LIST_POSITION:
             return
         try:
-            # GstPlayFlags.TEXT is bit 2 (value 4). Some Debian GI builds
-            # do not expose the Gst.PlayFlags enum, so use the documented
-            # enum bit value while preserving every other playbin flag.
+            if self.mpv_player:
+                tracks = list(self.mpv_player.track_list or [])
+                audio = [t for t in tracks if t.get("type") == "audio"]
+                if selected < len(audio):
+                    self.mpv_player.aid = audio[selected].get("id")
+            elif selected < self._audio_track_count:
+                self.player_pipeline.set_property("current-audio", selected)
+        except Exception as exc:
+            print(f"[IDCTV-MPV] audio track selection failed: {exc}", flush=True)
+
+    def _subtitle_track_selected(self, dropdown, _pspec):
+        if self._updating_track_controls or not self.player_pipeline:
+            return
+        selected = dropdown.get_selected()
+        if selected == Gtk.INVALID_LIST_POSITION:
+            return
+        try:
+            if self.mpv_player:
+                tracks = [t for t in list(self.mpv_player.track_list or []) if t.get("type") == "sub"]
+                self.mpv_player.sid = "no" if selected == 0 else (tracks[selected - 1].get("id") if selected - 1 < len(tracks) else "no")
+                return
             text_flag = 1 << 2
-            flags_before = int(self.player_pipeline.get_property("flags"))
-            text_before = self.player_pipeline.get_property("current-text")
+            flags = int(self.player_pipeline.get_property("flags"))
             if selected == 0:
-                # Disable subtitle rendering through playbin flags. Setting
-                # current-text=-1 is ignored by some playbin versions.
-                flags_after = flags_before & ~text_flag
-                self.player_pipeline.set_property("flags", flags_after)
+                self.player_pipeline.set_property("flags", flags & ~text_flag)
             else:
                 self.player_pipeline.set_property("current-text", selected - 1)
-                flags_after = flags_before | text_flag
-                self.player_pipeline.set_property("flags", flags_after)
-            actual_flags = int(self.player_pipeline.get_property("flags"))
-            text_after = self.player_pipeline.get_property("current-text")
-            print(
-                "[IDCTV-SUBTITLE] selected=%s n-text=%s current-text=%s->%s "
-                "flags=%s->%s text-enabled=%s"
-                % (
-                    selected,
-                    self.player_pipeline.get_property("n-text"),
-                    text_before,
-                    text_after,
-                    flags_before,
-                    actual_flags,
-                    bool(actual_flags & text_flag),
-                ),
-                flush=True,
-            )
-        except (TypeError, AttributeError, ValueError, GLib.Error) as exc:
-            print("[IDCTV-SUBTITLE] handler-error %r" % (exc,), flush=True)
+                self.player_pipeline.set_property("flags", flags | text_flag)
+        except Exception as exc:
             self.status.set_text(_("Не удалось изменить дорожку субтитров: %s") % exc)
 
     def _subtitle_track_label(self, pipeline, index):
@@ -2252,14 +2330,35 @@ class IdcTvPley(Gtk.Application):
         return label
 
     def _refresh_track_controls(self):
-        pipeline = self.player_pipeline
-        if not pipeline:
-            return True
+        if not self.player_pipeline:
+            return GLib.SOURCE_REMOVE
         try:
-            audio_count = int(pipeline.get_property("n-audio"))
-            text_count = int(pipeline.get_property("n-text"))
-        except (TypeError, AttributeError, ValueError):
-            return True
+            if self.mpv_player:
+                tracks = list(self.mpv_player.track_list or [])
+                audio = [t for t in tracks if t.get("type") == "audio"]
+                subtitles = [t for t in tracks if t.get("type") == "sub"]
+                audio_count, text_count = len(audio), len(subtitles)
+                if audio_count != self._audio_track_count or text_count != self._subtitle_track_count:
+                    self._audio_track_count, self._subtitle_track_count = audio_count, text_count
+                    audio_labels = [f"Аудио: {t.get('lang') or t.get('title') or ('дорожка ' + str(i + 1))}" for i, t in enumerate(audio)] or ["Аудио: нет дорожек"]
+                    subtitle_labels = ["Субтитры: выкл."] + [f"Субтитры: {t.get('lang') or t.get('title') or ('дорожка ' + str(i + 1))}" for i, t in enumerate(subtitles)]
+                    self._updating_track_controls = True
+                    am = self.audio_track_dropdown.get_model()
+                    am.splice(0, am.get_n_items(), audio_labels)
+                    sm = self.subtitle_track_dropdown.get_model()
+                    sm.splice(0, sm.get_n_items(), subtitle_labels)
+                    aid = self.mpv_player.aid
+                    sid = self.mpv_player.sid
+                    ai = next((i for i, t in enumerate(audio) if t.get("id") == aid), 0)
+                    si = next((i + 1 for i, t in enumerate(subtitles) if t.get("id") == sid), 0)
+                    self.audio_track_dropdown.set_selected(ai if audio else 0)
+                    self.subtitle_track_dropdown.set_selected(si)
+                    self._updating_track_controls = False
+                return GLib.SOURCE_CONTINUE
+            audio_count = int(self.player_pipeline.get_property("n-audio"))
+            text_count = int(self.player_pipeline.get_property("n-text"))
+        except Exception:
+            return GLib.SOURCE_CONTINUE
         if audio_count != self._audio_track_count or text_count != self._subtitle_track_count:
             self._audio_track_count = audio_count
             self._subtitle_track_count = text_count
@@ -2267,63 +2366,43 @@ class IdcTvPley(Gtk.Application):
             for i in range(audio_count):
                 label = _("Аудио: дорожка %d") % (i + 1)
                 try:
-                    tags = pipeline.emit("get-audio-tags", i)
+                    tags = self.player_pipeline.emit("get-audio-tags", i)
                     if tags:
                         for tag_name in (Gst.TAG_LANGUAGE_NAME, Gst.TAG_LANGUAGE_CODE):
                             ok, value = tags.get_string(tag_name)
                             if ok and value:
                                 label = _("Аудио: %s — дорожка %d") % (value, i + 1)
                                 break
-                except (TypeError, AttributeError, GLib.Error):
+                except Exception:
                     pass
                 audio_labels.append(label)
             if not audio_labels:
                 audio_labels = [_("Аудио: нет дорожек")]
-            subtitle_labels = [_("Субтитры: выкл.")]
-            subtitle_labels.extend([self._subtitle_track_label(pipeline, i) for i in range(text_count)])
+            subtitle_labels = [_("Субтитры: выкл.")] + [self._subtitle_track_label(self.player_pipeline, i) for i in range(text_count)]
             self._updating_track_controls = True
-            audio_model = self.audio_track_dropdown.get_model()
-            audio_model.splice(0, audio_model.get_n_items(), audio_labels)
-            subtitle_model = self.subtitle_track_dropdown.get_model()
-            subtitle_model.splice(0, subtitle_model.get_n_items(), subtitle_labels)
-            try:
-                current_audio = int(pipeline.get_property("current-audio"))
-                if 0 <= current_audio < audio_count:
-                    self.audio_track_dropdown.set_selected(current_audio)
-                current_text = int(pipeline.get_property("current-text"))
-                text_flag = 1 << 2  # GstPlayFlags.TEXT
-                text_enabled = bool(int(pipeline.get_property("flags")) & text_flag)
-                self.subtitle_track_dropdown.set_selected(
-                    current_text + 1 if text_enabled and 0 <= current_text < text_count else 0
-                )
-            except (TypeError, AttributeError, ValueError, GLib.Error):
-                self.subtitle_track_dropdown.set_selected(0)
+            am = self.audio_track_dropdown.get_model()
+            am.splice(0, am.get_n_items(), audio_labels)
+            sm = self.subtitle_track_dropdown.get_model()
+            sm.splice(0, sm.get_n_items(), subtitle_labels)
             self._updating_track_controls = False
-        return True
+        return GLib.SOURCE_CONTINUE
 
     def _seek_value_changed(self, scale):
-        # Let Gtk.Scale manage pointer dragging. Gtk.GestureClick is cancelled
-        # when the pointer moves, which could leave the old drag flag stuck.
         if self._updating_seek or not self.player_pipeline:
             return
-        target_ns = int(scale.get_value() * Gst.SECOND)
+        target = float(scale.get_value())
         try:
-            self.player_pipeline.seek(
-                1.0,
-                Gst.Format.TIME,
-                Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT,
-                Gst.SeekType.SET,
-                target_ns,
-                Gst.SeekType.NONE,
-                -1,
-            )
+            if self.mpv_player:
+                self.mpv_player.seek(target, reference="absolute", precision="exact")
+                return
+            target_ns = int(target * Gst.SECOND)
+            self.player_pipeline.seek(1.0, Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT,
+                                      Gst.SeekType.SET, target_ns, Gst.SeekType.NONE, -1)
         except Exception:
             try:
-                self.player_pipeline.seek_simple(
-                    Gst.Format.TIME,
-                    Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT,
-                    target_ns,
-                )
+                if not self.mpv_player:
+                    self.player_pipeline.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT,
+                                                      int(target * Gst.SECOND))
             except Exception:
                 pass
 
@@ -2337,12 +2416,31 @@ class IdcTvPley(Gtk.Application):
         return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes:02d}:{secs:02d}"
 
     def _update_playback_position(self):
-        pipeline = self.player_pipeline
-        if not pipeline:
+        player = self.mpv_player or self.player_pipeline
+        if not player:
             return GLib.SOURCE_REMOVE
         try:
-            ok_duration, duration = pipeline.query_duration(Gst.Format.TIME)
-            ok_position, position = pipeline.query_position(Gst.Format.TIME)
+            if self.mpv_player:
+                position = self.mpv_player.time_pos
+                duration = self.mpv_player.duration
+                if self.mpv_player.eof_reached:
+                    self.stop_player()
+                    self.status.set_text("Воспроизведение завершено.")
+                    return GLib.SOURCE_REMOVE
+                if duration and duration > 0:
+                    position = float(position or 0)
+                    self._updating_seek = True
+                    self.seek_scale.set_range(0, float(duration))
+                    self.seek_scale.set_value(min(position, float(duration)))
+                    self._updating_seek = False
+                    self.seek_scale.set_sensitive(True)
+                    self.seek_current_label.set_text(self._format_time(position))
+                    self.seek_duration_label.set_text(self._format_time(duration))
+                    if self.current_channel and self.current_channel.url.startswith("file://"):
+                        self.video_positions[self.current_channel.url] = int(position)
+                return GLib.SOURCE_CONTINUE
+            ok_duration, duration = player.query_duration(Gst.Format.TIME)
+            ok_position, position = player.query_position(Gst.Format.TIME)
             if ok_duration and duration > 0:
                 self._updating_seek = True
                 self.seek_scale.set_range(0, duration / Gst.SECOND)
@@ -2359,7 +2457,12 @@ class IdcTvPley(Gtk.Application):
         return GLib.SOURCE_CONTINUE
 
     def _resume_video_position(self, seconds):
-        if self.player_pipeline and self.current_channel and self.current_channel.url.startswith("file://"):
+        if self.mpv_player and self.current_channel and self.current_channel.url.startswith("file://"):
+            try:
+                self.mpv_player.seek(float(seconds), reference="absolute", precision="exact")
+            except Exception:
+                pass
+        elif self.player_pipeline and self.current_channel and self.current_channel.url.startswith("file://"):
             try:
                 self.player_pipeline.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, int(seconds * Gst.SECOND))
             except Exception:
@@ -2401,19 +2504,33 @@ class IdcTvPley(Gtk.Application):
         if not self.player_pipeline:
             self.status.set_text("Сначала запустите канал.")
             return
-        target = Gst.State.PLAYING if self.player_paused else Gst.State.PAUSED
-        result = self.player_pipeline.set_state(target)
-        if result == Gst.StateChangeReturn.FAILURE:
-            self.status.set_text("Не удалось изменить состояние воспроизведения.")
-            return
-        self.player_paused = not self.player_paused
-        self.pause_button.set_label(_("▶ Продолжить") if self.player_paused else _("Ⅱ Пауза"))
-        self.status.set_text(_("Воспроизведение продолжено.") if not self.player_paused else "Пауза.")
+        try:
+            if self.mpv_player:
+                self.mpv_player.pause = not self.player_paused
+            else:
+                target = Gst.State.PLAYING if self.player_paused else Gst.State.PAUSED
+                result = self.player_pipeline.set_state(target)
+                if result == Gst.StateChangeReturn.FAILURE:
+                    raise RuntimeError("Не удалось изменить состояние воспроизведения.")
+            self.player_paused = not self.player_paused
+            self.pause_button.set_label(_("▶ Продолжить") if self.player_paused else _("Ⅱ Пауза"))
+            self.status.set_text(_("Воспроизведение продолжено.") if not self.player_paused else "Пауза.")
+        except Exception as exc:
+            self.status.set_text(str(exc))
 
     def stop_player(self):
-        pipeline = self.player_pipeline
+        mpv_player = self.mpv_player
+        pipeline = self.player_pipeline if not mpv_player else None
         bus = self.player_bus
-        if pipeline and self.current_channel and self.current_channel.url.startswith("file://"):
+        if mpv_player and self.current_channel and self.current_channel.url.startswith("file://"):
+            try:
+                position = mpv_player.time_pos
+                if position is not None and position > 0:
+                    self.video_positions[self.current_channel.url] = int(position)
+                    self._save_state()
+            except Exception:
+                pass
+        elif pipeline and self.current_channel and self.current_channel.url.startswith("file://"):
             try:
                 ok, position = pipeline.query_position(Gst.Format.TIME)
                 if ok and position > 0:
@@ -2421,10 +2538,17 @@ class IdcTvPley(Gtk.Application):
                     self._save_state()
             except Exception:
                 pass
+        self.mpv_player = None
         self.player_pipeline = None
         self.player_bus = None
         self.video_sink = None
         self.player_paused = False
+        if mpv_player and self.mpv_area:
+            try:
+                mpv_player.stop()
+            except Exception:
+                pass
+            self.mpv_area.set_visible(False)
         if pipeline:
             try:
                 pipeline.set_state(Gst.State.NULL)
@@ -2436,6 +2560,7 @@ class IdcTvPley(Gtk.Application):
             except Exception:
                 pass
         if hasattr(self, "video_picture"):
+            self.video_picture.set_visible(True)
             self.video_picture.set_paintable(None)
             fanart = getattr(self.current_channel, "fanart_path", "") if self.current_channel else ""
             if fanart and os.path.isfile(fanart):
