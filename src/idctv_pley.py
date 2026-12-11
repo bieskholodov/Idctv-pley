@@ -1541,36 +1541,72 @@ class IdcTvPley(Gtk.Application):
         return metadata
 
     def refresh_video_library(self, _button=None):
-        """Scan folders off the GTK main thread so large libraries cannot freeze the UI."""
+        """Mount saved network folders with a GTK auth prompt, then scan in background."""
         if self._video_scan_running:
             return
         self._video_scan_running = True
         if hasattr(self, "status"):
-            self.status.set_text(_("Сканирование видеотеки в фоне…"))
+            self.status.set_text(_("Подключение сетевых папок…"))
         if hasattr(self, "video_refresh_button"):
             self.video_refresh_button.set_sensitive(False)
 
+        folders = list(self.video_folders)
+        # Mount through Gio/GTK instead of invoking `gio mount` in a worker.
+        # Gtk.MountOperation can display the SMB username/password dialog and
+        # GVfs can store accepted credentials in the desktop keyring.
+        mount_uris = []
+        for folder in folders:
+            remote_uri = self.video_folder_uris.get(folder, "")
+            if not remote_uri or not remote_uri.startswith(("smb://", "sftp://", "dav://", "davs://", "ftp://")):
+                continue
+            try:
+                parsed_remote = urlparse(remote_uri)
+                first_path_part = parsed_remote.path.strip("/").split("/", 1)[0]
+                if not parsed_remote.netloc or not first_path_part:
+                    continue
+                mount_uri = f"{parsed_remote.scheme}://{parsed_remote.netloc}/{first_path_part}"
+                if mount_uri not in mount_uris:
+                    mount_uris.append(mount_uri)
+            except (ValueError, TypeError):
+                continue
+
+        def mount_next(index):
+            if index >= len(mount_uris):
+                self._start_video_scan(folders)
+                return
+            try:
+                mount_file = Gio.File.new_for_uri(mount_uris[index])
+                mount_operation = Gtk.MountOperation.new(self.window)
+                mount_file.mount_enclosing_volume(
+                    Gio.MountMountFlags.NONE,
+                    mount_operation,
+                    None,
+                    lambda source, result, _data=None: mount_finished(source, result, index),
+                    None,
+                )
+            except Exception:
+                # A failed network mount should not prevent local folders from scanning.
+                mount_next(index + 1)
+
+        def mount_finished(source, result, index):
+            try:
+                source.mount_enclosing_volume_finish(result)
+            except GLib.Error:
+                # This also covers already-mounted shares and unavailable servers.
+                # Continue to the next share; the scan/retry logic handles missing paths.
+                pass
+            mount_next(index + 1)
+
+        mount_next(0)
+
+    def _start_video_scan(self, folders):
         extensions = {".3gp", ".avi", ".flv", ".m2ts", ".m4v", ".mkv", ".mov",
                       ".mp4", ".mpeg", ".mpg", ".mts", ".ogv", ".ts", ".webm", ".wmv"}
-        folders = list(self.video_folders)
 
         def worker():
             found = {}
             try:
                 for folder in folders:
-                    # GVfs mounts created from the file manager disappear at
-                    # logout/reboot. Ask GVfs to mount the saved remote URI first.
-                    remote_uri = self.video_folder_uris.get(folder, "")
-                    if remote_uri and remote_uri.startswith(("smb://", "sftp://", "dav://", "davs://", "ftp://")):
-                        try:
-                            # Mount the share root, not a selected subdirectory.
-                            parsed_remote = urlparse(remote_uri)
-                            first_path_part = parsed_remote.path.strip("/").split("/", 1)[0]
-                            mount_uri = f"{parsed_remote.scheme}://{parsed_remote.netloc}/{first_path_part}"
-                            subprocess.run(["gio", "mount", mount_uri], stdout=subprocess.DEVNULL,
-                                           stderr=subprocess.DEVNULL, timeout=25, check=False)
-                        except (OSError, subprocess.TimeoutExpired, ValueError):
-                            pass
                     if not os.path.isdir(folder):
                         continue
                     for root, dirs, files in os.walk(folder, followlinks=False):
