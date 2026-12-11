@@ -2292,9 +2292,11 @@ class IdcTvPley(Gtk.Application):
         self.is_fullscreen = True
         self.seek_row.set_visible(True)
         self._fullscreen_seek_visible = True
-        self._schedule_fullscreen_seek_hide()
         self.window.fullscreen()
         self.window.present()
+        # Start the initial timer after GTK has entered fullscreen, not during
+        # the transition when layout changes can generate extra motion events.
+        GLib.idle_add(self._schedule_fullscreen_seek_hide)
         if hasattr(self, "mpv_area"):
             self.mpv_area.grab_focus()
         if hasattr(self, "video_area"):
@@ -2394,6 +2396,7 @@ class IdcTvPley(Gtk.Application):
             self._fullscreen_seek_hide_source = GLib.timeout_add(
                 3000, self._hide_fullscreen_seek_row
             )
+        return GLib.SOURCE_REMOVE
 
     def _hide_fullscreen_seek_row(self):
         self._fullscreen_seek_hide_source = None
