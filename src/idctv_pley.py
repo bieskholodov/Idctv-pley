@@ -33,9 +33,11 @@ from gi.repository import Gtk, GLib, Gst, Gio, Gdk, GdkPixbuf
 try:
     import mpv
     from OpenGL import GL as _GL
+    from OpenGL import platform as _GL_platform
 except ImportError:
     mpv = None
     _GL = None
+    _GL_platform = None
 
 # WebKitGTK 6 provides an embedded browser for the Radarr application tab.
 try:
@@ -117,7 +119,11 @@ class EmbeddedMPVArea(Gtk.GLArea):
         self.connect("render", self._on_render)
 
     def _on_realize(self, _area):
-        if mpv is None or _GL is None:
+        if mpv is None or _GL is None or _GL_platform is None:
+            return
+        # GTK emits "realize" only after the native GL widget exists.
+        # Guard explicitly so this is also safe if called during teardown.
+        if not self.get_realized():
             return
         self.make_current()
         error = self.get_error()
@@ -126,15 +132,22 @@ class EmbeddedMPVArea(Gtk.GLArea):
             return
         try:
             locale.setlocale(locale.LC_NUMERIC, "C")
-            epoxy_path = ctypes.util.find_library("epoxy")
-            if not epoxy_path:
-                raise RuntimeError("Не найдена libepoxy для встроенного рендеринга MPV.")
-            self._epoxy = ctypes.CDLL(epoxy_path)
-            get_proc = self._epoxy.epoxy_get_proc_address
-            get_proc.argtypes = [ctypes.c_char_p]
-            get_proc.restype = ctypes.c_void_p
+            # epoxy_get_proc_address is not part of libepoxy's exported ABI on
+            # Debian 13. Resolve GL symbols through PyOpenGL's active platform.
+            def resolve_gl_proc(_ctx, name):
+                try:
+                    proc = _GL_platform.PLATFORM.getExtensionProcedure(name)
+                    if proc is None:
+                        return None
+                    if isinstance(proc, int):
+                        return proc
+                    return ctypes.cast(proc, ctypes.c_void_p).value
+                except Exception as exc:
+                    print(f"[IDCTV-MPV] Cannot resolve GL function {name!r}: {exc}", flush=True)
+                    return None
+
             callback_type = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_char_p)
-            self._proc_callback = callback_type(lambda _ctx, name: get_proc(name))
+            self._proc_callback = callback_type(resolve_gl_proc)
             self.mpv = mpv.MPV(
                 vo="libmpv", hwdec="auto-safe", keep_open="yes",
                 cache="yes", **{"cache-secs": 30, "demuxer-readahead-secs": 30,
