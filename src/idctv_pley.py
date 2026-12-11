@@ -1484,7 +1484,7 @@ class IdcTvPley(Gtk.Application):
                 if folder not in self.video_folders:
                     self.video_folders.append(folder)
                     self.video_folders.sort(key=str.casefold)
-                if uri.startswith(("smb://", "sftp://", "dav://", "davs://", "ftp://")):
+                if uri.startswith(("smb://", "sftp://", "ftp://", "dav://", "davs://", "afp://", "nfs://")):
                     self.video_folder_uris[folder] = uri
                 self._save_state()
                 self._video_mount_retry_count = 0
@@ -1541,7 +1541,7 @@ class IdcTvPley(Gtk.Application):
         return metadata
 
     def refresh_video_library(self, _button=None):
-        """Mount saved network folders with a GTK auth prompt, then scan in background."""
+        """Mount supported GVfs network folders with native authentication, then scan."""
         if self._video_scan_running:
             return
         self._video_scan_running = True
@@ -1551,22 +1551,24 @@ class IdcTvPley(Gtk.Application):
             self.video_refresh_button.set_sensitive(False)
 
         folders = list(self.video_folders)
-        # Mount through Gio/GTK instead of invoking `gio mount` in a worker.
-        # Gtk.MountOperation can display the SMB username/password dialog and
-        # GVfs can store accepted credentials in the desktop keyring.
+        # Gio/GVfs supports authentication dialogs for installed network backends.
+        # Credentials can be saved by GVfs in the desktop keyring; never store
+        # passwords in the application's state file or embed them in saved URIs.
         mount_uris = []
         for folder in folders:
             remote_uri = self.video_folder_uris.get(folder, "")
-            if not remote_uri or not remote_uri.startswith(("smb://", "sftp://", "dav://", "davs://", "ftp://")):
+            if not remote_uri or not remote_uri.startswith(("smb://", "sftp://", "ftp://", "dav://", "davs://", "afp://", "nfs://")):
                 continue
             try:
                 parsed_remote = urlparse(remote_uri)
-                first_path_part = parsed_remote.path.strip("/").split("/", 1)[0]
-                if not parsed_remote.netloc or not first_path_part:
+                if not parsed_remote.netloc:
                     continue
-                mount_uri = f"{parsed_remote.scheme}://{parsed_remote.netloc}/{first_path_part}"
-                if mount_uri not in mount_uris:
-                    mount_uris.append(mount_uri)
+                # Pass the selected URI to GVfs: mount_enclosing_volume() resolves
+                # the appropriate share/root for SMB, SFTP, FTP, WebDAV, AFP or NFS.
+                # Do not truncate paths to the first component: WebDAV and SFTP
+                # endpoints can use a configured path as part of the mount URL.
+                if remote_uri not in mount_uris:
+                    mount_uris.append(remote_uri)
             except (ValueError, TypeError):
                 continue
 
@@ -1592,8 +1594,8 @@ class IdcTvPley(Gtk.Application):
             try:
                 source.mount_enclosing_volume_finish(result)
             except GLib.Error:
-                # This also covers already-mounted shares and unavailable servers.
-                # Continue to the next share; the scan/retry logic handles missing paths.
+                # Includes unavailable servers and already-mounted shares.
+                # The scan/retry logic handles network paths that remain unavailable.
                 pass
             mount_next(index + 1)
 
