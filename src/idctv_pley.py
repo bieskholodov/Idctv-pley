@@ -472,6 +472,7 @@ class IdcTvPley(Gtk.Application):
         sidebar.append(self.delete_playlist_button)
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.content = content
         content.set_hexpand(True)
         content.set_margin_top(14)
         content.set_margin_start(14)
@@ -508,6 +509,7 @@ class IdcTvPley(Gtk.Application):
         split.set_start_child(channel_scroll)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.right_panel = right
         right.set_margin_start(14)
         right.set_hexpand(True)
         right.set_vexpand(True)
@@ -2227,6 +2229,40 @@ class IdcTvPley(Gtk.Application):
         self._fullscreen_saved_visibility = [
             (widget, widget.get_visible()) for widget in widgets if widget is not None
         ]
+        # Remove the normal layout's padding in fullscreen so the video reaches
+        # every edge instead of leaving a bright GTK-themed frame.
+        self._fullscreen_saved_margins = []
+        for widget in (getattr(self, "content", None), getattr(self, "right_panel", None),
+                       getattr(self, "video_area", None)):
+            if widget is not None:
+                self._fullscreen_saved_margins.append((
+                    widget, widget.get_margin_top(), widget.get_margin_bottom(),
+                    widget.get_margin_start(), widget.get_margin_end()
+                ))
+                widget.set_margin_top(0)
+                widget.set_margin_bottom(0)
+                widget.set_margin_start(0)
+                widget.set_margin_end(0)
+        self.window.add_css_class("fullscreen-video")
+        if not getattr(self, "_fullscreen_css_installed", False):
+            provider = Gtk.CssProvider()
+            provider.load_from_data(b"""
+                window.fullscreen-video,
+                window.fullscreen-video .video-surface,
+                window.fullscreen-video glarea,
+                window.fullscreen-video picture {
+                    background-color: #000000;
+                    border: 0;
+                    box-shadow: none;
+                    outline: 0;
+                }
+            """)
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+            self._fullscreen_css_provider = provider
+            self._fullscreen_css_installed = True
         for widget, _was_visible in self._fullscreen_saved_visibility:
             widget.set_visible(False)
         if hasattr(self, "main_notebook"):
@@ -2321,6 +2357,13 @@ class IdcTvPley(Gtk.Application):
             return
         self.window.unfullscreen()
         self.is_fullscreen = False
+        self.window.remove_css_class("fullscreen-video")
+        for widget, top, bottom, start, end in (getattr(self, "_fullscreen_saved_margins", []) or []):
+            widget.set_margin_top(top)
+            widget.set_margin_bottom(bottom)
+            widget.set_margin_start(start)
+            widget.set_margin_end(end)
+        self._fullscreen_saved_margins = []
         for widget, was_visible in (self._fullscreen_saved_visibility or []):
             widget.set_visible(was_visible)
         self._fullscreen_saved_visibility = None
