@@ -4,7 +4,7 @@ Section: video
 Priority: optional
 Architecture: all
 Maintainer: IDC TV Player contributors
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-webkit-6.0, gir1.2-gstreamer-1.0, gstreamer1.0-tools, gstreamer1.0-plugins-base, gstreamer1.0-gtk4, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, mpv, libmpv2, python3-mpv, python3-opengl, ffmpeg, wireplumber
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-webkit-6.0, gir1.2-gstreamer-1.0, gstreamer1.0-tools, gstreamer1.0-plugins-base, gstreamer1.0-gtk4, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, mpv, libmpv2, libepoxy0, python3-mpv, python3-opengl, ffmpeg, wireplumber
 Description: IPTV player with audio and DLNA discovery
  GTK desktop IPTV player for M3U playlists, embedded MPV playback and DLNA controls.
  Includes network buffering, PipeWire volume controls and UPnP/DLNA renderer discovery.
