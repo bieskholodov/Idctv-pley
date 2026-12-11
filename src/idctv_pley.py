@@ -140,20 +140,37 @@ class EmbeddedMPVArea(Gtk.GLArea):
         self.add_controller(mouse_buttons)
 
     def _on_key_pressed(self, _controller, keyval, _keycode, _state):
-        # Space toggles pause; left/right retain the app's previous/next
-        # channel shortcuts. Escape leaves fullscreen mode.
-        if keyval in (32, 65307):  # Space / Escape
-            if keyval == 32:
-                if self.get_visible() and getattr(self, "owner", None):
-                    self.owner.toggle_player_pause()
-                return True
-            owner = getattr(self, "owner", None)
-            if owner and owner.is_fullscreen:
+        # Keep the familiar player controls available while the video surface
+        # has keyboard focus. Live TV uses arrows for channel changes; files
+        # use arrows for seeking.
+        owner = getattr(self, "owner", None)
+        if not owner or not self.get_visible():
+            return False
+        if keyval == 32:  # Space
+            owner.toggle_player_pause()
+            return True
+        if keyval == 65307:  # Escape
+            if owner.is_fullscreen:
                 owner._leave_fullscreen()
                 return True
-        owner = getattr(self, "owner", None)
-        if owner and keyval in (65361, 65363) and owner.current_channel:
-            owner.play_adjacent_channel(-1 if keyval == 65361 else 1)
+            return False
+        if keyval in (102, 70):  # f / F
+            owner.toggle_fullscreen()
+            return True
+        if keyval in (109, 77):  # m / M
+            owner.toggle_mute()
+            return True
+        if keyval in (65362, 65364):  # Up / Down
+            owner.change_volume(5 if keyval == 65362 else -5)
+            return True
+        if keyval in (65361, 65363):  # Left / Right
+            if owner._is_seekable_current():
+                owner._seek_by_seconds(-10 if keyval == 65361 else 10)
+            elif owner.current_channel:
+                owner.play_adjacent_channel(-1 if keyval == 65361 else 1)
+            return True
+        if keyval in (115, 83):  # s / S
+            owner.stop_player()
             return True
         return False
 
@@ -2246,12 +2263,34 @@ class IdcTvPley(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def _player_key_pressed(self, _controller, keyval, _keycode, _state):
-        # Left/right arrow keys switch channels while the player is active.
+        # Window-level fallback for keyboard control. Do not steal keys while
+        # the user is typing into a search or other text field.
+        focus = self.window.get_focus() if self.window else None
+        if isinstance(focus, (Gtk.Entry, Gtk.TextView, Gtk.SearchEntry)):
+            return False
+        if keyval == 32 and self.current_channel:
+            self.toggle_player_pause()
+            return True
+        if keyval == 65307 and self.is_fullscreen:
+            self._leave_fullscreen()
+            return True
+        if keyval in (102, 70) and self.current_channel:
+            self.toggle_fullscreen()
+            return True
+        if keyval in (109, 77) and self.current_channel:
+            self.toggle_mute()
+            return True
+        if keyval in (65362, 65364) and self.current_channel:
+            self.change_volume(5 if keyval == 65362 else -5)
+            return True
         if keyval in (65361, 65363) and self.current_channel:
-            focus = self.window.get_focus() if self.window else None
-            if isinstance(focus, (Gtk.Entry, Gtk.TextView, Gtk.SearchEntry)):
-                return False
-            self.play_adjacent_channel(-1 if keyval == 65361 else 1)
+            if self._is_seekable_current():
+                self._seek_by_seconds(-10 if keyval == 65361 else 10)
+            else:
+                self.play_adjacent_channel(-1 if keyval == 65361 else 1)
+            return True
+        if keyval in (115, 83) and self.current_channel:
+            self.stop_player()
             return True
         return False
 
@@ -2594,6 +2633,50 @@ class IdcTvPley(Gtk.Application):
             self.change_volume(-5)
             return True
         return False
+
+    def _is_seekable_current(self):
+        """Return True for a local file or a stream with a known duration."""
+        if not self.current_channel:
+            return False
+        if urlparse(self.current_channel.url).scheme == "file":
+            return True
+        try:
+            if self.mpv_player:
+                duration = self.mpv_player.duration
+                return duration is not None and float(duration) > 0
+            if self.player_pipeline:
+                ok, duration = self.player_pipeline.query_duration(Gst.Format.TIME)
+                return bool(ok and duration > 0)
+        except Exception:
+            pass
+        return False
+
+    def _seek_by_seconds(self, seconds):
+        """Seek by a small relative step without interrupting playback."""
+        try:
+            if self.mpv_player:
+                position = self.mpv_player.time_pos or 0
+                duration = self.mpv_player.duration
+                target = max(0, float(position) + seconds)
+                if duration is not None:
+                    target = min(target, float(duration))
+                self.mpv_player.seek(target, reference="absolute", precision="exact")
+                return
+            if self.player_pipeline:
+                ok, position = self.player_pipeline.query_position(Gst.Format.TIME)
+                if not ok:
+                    return
+                target = max(0, position + int(seconds * Gst.SECOND))
+                ok, duration = self.player_pipeline.query_duration(Gst.Format.TIME)
+                if ok:
+                    target = min(target, duration)
+                self.player_pipeline.seek_simple(
+                    Gst.Format.TIME,
+                    Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT,
+                    target,
+                )
+        except Exception as exc:
+            self.status.set_text(_("Перемотка не выполнена: ") + str(exc))
 
     def toggle_player_pause(self):
         if not self.player_pipeline:
