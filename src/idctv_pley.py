@@ -235,6 +235,13 @@ class IdcTvPley(Gtk.Application):
             button.set_size_request(-1, 38)
             button.connect("clicked", self.navigate, key)
             sidebar.append(button)
+        self.network_folders_button = Gtk.Button(label=_("Сетевые папки"))
+        self.network_folders_button.set_halign(Gtk.Align.FILL)
+        self.network_folders_button.set_hexpand(True)
+        self.network_folders_button.set_size_request(-1, 38)
+        self.network_folders_button.set_tooltip_text(_("Добавить сетевой адрес, настроить авторизацию и управлять папками"))
+        self.network_folders_button.connect("clicked", self.open_network_folders_dialog)
+        sidebar.append(self.network_folders_button)
         sidebar.append(Gtk.Separator())
         self.playlist_label = Gtk.Label(label=_("Плейлист не загружен"))
         self.playlist_label.set_wrap(True)
@@ -1462,6 +1469,125 @@ class IdcTvPley(Gtk.Application):
     def _row_activated(self, _list, row):
         self.current_channel = getattr(row, "channel", None)
         self.play_selected()
+
+    def open_network_folders_dialog(self, _button=None):
+        dialog = Gtk.Dialog(title=_("Сетевые папки и авторизация"), transient_for=self.window, modal=True)
+        dialog.set_default_size(620, 440)
+        dialog.add_button(_("Закрыть"), Gtk.ResponseType.CLOSE)
+        content = dialog.get_content_area()
+        content.set_spacing(10)
+        content.set_margin_top(12)
+        content.set_margin_bottom(12)
+        content.set_margin_start(12)
+        content.set_margin_end(12)
+
+        intro = Gtk.Label(label=_("Введите адрес сетевой папки. SMB: smb://сервер/ресурс; SFTP: sftp://сервер/путь; WebDAV: davs://сервер/путь. При необходимости появится системный запрос логина и пароля."))
+        intro.set_wrap(True)
+        intro.set_xalign(0)
+        content.append(intro)
+
+        address = Gtk.Entry()
+        address.set_placeholder_text("smb://192.168.1.10/Video")
+        address.set_hexpand(True)
+        content.append(address)
+
+        folders_label = Gtk.Label(label=_("Добавленные папки:"))
+        folders_label.set_xalign(0)
+        content.append(folders_label)
+        folders_list = Gtk.ListBox()
+        folders_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        folders_scroll = Gtk.ScrolledWindow()
+        folders_scroll.set_min_content_height(130)
+        folders_scroll.set_vexpand(True)
+        folders_scroll.set_child(folders_list)
+        content.append(folders_scroll)
+
+        def remove_folder(folder):
+            self.video_folders = [item for item in self.video_folders if item != folder]
+            self.video_folder_uris.pop(folder, None)
+            self._save_state()
+            rebuild_folders()
+            self.refresh_video_library()
+
+        def rebuild_folders():
+            child = folders_list.get_first_child()
+            while child:
+                next_child = child.get_next_sibling()
+                folders_list.remove(child)
+                child = next_child
+            if not self.video_folders:
+                folders_list.append(Gtk.Label(label=_("Сетевые и локальные папки ещё не добавлены.")))
+                return
+            for folder in self.video_folders:
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                row.set_margin_top(4)
+                row.set_margin_bottom(4)
+                row.set_margin_start(6)
+                row.set_margin_end(6)
+                label = Gtk.Label(label=self.video_folder_uris.get(folder, folder))
+                label.set_xalign(0)
+                label.set_ellipsize(3)
+                label.set_hexpand(True)
+                row.append(label)
+                remove = Gtk.Button(label=_("Удалить"))
+                remove.add_css_class("destructive-action")
+                remove.connect("clicked", lambda _b, path=folder: remove_folder(path))
+                row.append(remove)
+                folders_list.append(row)
+
+        connect_button = Gtk.Button(label=_("Подключить сетевой адрес"))
+
+        def connect_address(_button=None):
+            remote_uri = address.get_text().strip()
+            parsed = urlparse(remote_uri)
+            supported = {"smb", "sftp", "ftp", "dav", "davs", "afp", "nfs"}
+            if parsed.scheme.lower() not in supported or not parsed.netloc:
+                self.status.set_text(_("Укажите корректный адрес: smb://, sftp://, ftp://, dav://, davs://, afp:// или nfs://"))
+                return
+            connect_button.set_sensitive(False)
+            self.status.set_text(_("Подключение сетевой папки…"))
+            file = Gio.File.new_for_uri(remote_uri)
+            operation = Gtk.MountOperation.new(self.window)
+
+            def finished(source, result, _data=None):
+                try:
+                    source.mount_enclosing_volume_finish(result)
+                except GLib.Error:
+                    pass
+                local_path = source.get_path()
+                if not local_path:
+                    try:
+                        mount = source.find_enclosing_mount(None)
+                        root = mount.get_root() if mount else None
+                        local_path = root.get_path() if root else None
+                    except GLib.Error:
+                        local_path = None
+                if local_path and os.path.isdir(local_path):
+                    local_path = os.path.abspath(local_path)
+                    if local_path not in self.video_folders:
+                        self.video_folders.append(local_path)
+                        self.video_folders.sort(key=str.casefold)
+                    self.video_folder_uris[local_path] = remote_uri
+                    self._save_state()
+                    rebuild_folders()
+                    self._video_mount_retry_count = 0
+                    self.refresh_video_library()
+                    self.status.set_text(_("Сетевая папка подключена."))
+                else:
+                    self.status.set_text(_("Не удалось получить локальный путь GVfs. Проверьте адрес и установленный GVfs-бэкенд."))
+                connect_button.set_sensitive(True)
+
+            try:
+                file.mount_enclosing_volume(Gio.MountMountFlags.NONE, operation, None, finished, None)
+            except Exception as exc:
+                connect_button.set_sensitive(True)
+                self.status.set_text(_("Не удалось начать подключение: ") + str(exc))
+
+        connect_button.connect("clicked", connect_address)
+        content.append(connect_button)
+        rebuild_folders()
+        dialog.connect("response", lambda dlg, _response: dlg.destroy())
+        dialog.present()
 
     def choose_video_folder(self, _button=None):
         chooser = Gtk.FileChooserNative.new(
