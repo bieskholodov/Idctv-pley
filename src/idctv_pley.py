@@ -1563,9 +1563,13 @@ class IdcTvPley(Gtk.Application):
                     remote_uri = self.video_folder_uris.get(folder, "")
                     if remote_uri and remote_uri.startswith(("smb://", "sftp://", "dav://", "davs://", "ftp://")):
                         try:
-                            subprocess.run(["gio", "mount", remote_uri], stdout=subprocess.DEVNULL,
+                            # Mount the share root, not a selected subdirectory.
+                            parsed_remote = urlparse(remote_uri)
+                            first_path_part = parsed_remote.path.strip("/").split("/", 1)[0]
+                            mount_uri = f"{parsed_remote.scheme}://{parsed_remote.netloc}/{first_path_part}"
+                            subprocess.run(["gio", "mount", mount_uri], stdout=subprocess.DEVNULL,
                                            stderr=subprocess.DEVNULL, timeout=25, check=False)
-                        except (OSError, subprocess.TimeoutExpired):
+                        except (OSError, subprocess.TimeoutExpired, ValueError):
                             pass
                     if not os.path.isdir(folder):
                         continue
