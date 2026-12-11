@@ -2197,49 +2197,30 @@ class IdcTvPley(Gtk.Application):
             self.toggle_fullscreen()
 
     def toggle_fullscreen(self):
-        """Show only the video surface in a dedicated fullscreen window."""
-        if not self.window or not hasattr(self, "video_area"):
+        """Fullscreen the existing application window without reparenting GLArea.
+
+        Moving Gtk.GLArea to another Gtk.Window unrealizes its OpenGL surface.
+        The old implementation then destroyed libmpv's render context, which
+        could leave audio playing while the video froze. Keep the GLArea in its
+        original widget tree and fullscreen the main window instead.
+        """
+        if not self.window:
             return
         if self.is_fullscreen:
             self._leave_fullscreen()
             return
 
-        # A GTK widget can have only one parent: move the video surface out of
-        # the main layout instead of fullscreening the whole application.
-        if self.fullscreen_parent and self.video_area.get_parent() is self.fullscreen_parent:
-            self.fullscreen_parent.insert_child_after(self.video_layout_slot, self.channel_info)
-            self.fullscreen_parent.remove(self.video_area)
-        fullscreen_window = Gtk.Window(title="IDC TV Player — Полный экран")
-        fullscreen_window.set_application(self)
-        fullscreen_window.set_decorated(False)
-        # Fill the display in fullscreen; crop a little rather than leaving
-        # empty bands above and below a 16:9 stream on another aspect ratio.
-        self.video_picture.set_content_fit(Gtk.ContentFit.COVER)
-        fullscreen_window.set_child(self.video_area)
-        fullscreen_window.connect("close-request", self._fullscreen_close_requested)
-        key_controller = Gtk.EventControllerKey.new()
-        key_controller.connect("key-pressed", self._fullscreen_key_pressed)
-        fullscreen_window.add_controller(key_controller)
-
-        # Mouse side buttons (Back/Forward, usually buttons 8/9 on Linux)
-        # switch channels while the video is in fullscreen mode.
-        mouse_buttons = Gtk.GestureClick.new()
-        mouse_buttons.set_button(0)
-        mouse_buttons.connect("pressed", self._fullscreen_mouse_button_pressed)
-        fullscreen_window.add_controller(mouse_buttons)
-
-        self.fullscreen_window = fullscreen_window
         self.is_fullscreen = True
-        fullscreen_window.fullscreen()
-        fullscreen_window.present()
+        self.window.fullscreen()
+        self.window.present()
+        if hasattr(self, "mpv_area"):
+            self.mpv_area.grab_focus()
 
     def _fullscreen_close_requested(self, _window):
         self._leave_fullscreen()
         return True
 
     def _main_close_requested(self, _window):
-        # Own the complete close sequence instead of relying on the default
-        # GtkWindow handler, which has been unreliable after video reparenting.
         GLib.idle_add(self._finish_main_close)
         return True
 
@@ -2248,8 +2229,8 @@ class IdcTvPley(Gtk.Application):
         if fullscreen_window:
             fullscreen_window.set_child(None)
             self.fullscreen_window = None
-            self.is_fullscreen = False
             fullscreen_window.destroy()
+        self.is_fullscreen = False
         self.stop_player()
         sound_window = getattr(self, "sound_window", None)
         if sound_window:
@@ -2263,8 +2244,6 @@ class IdcTvPley(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def _player_key_pressed(self, _controller, keyval, _keycode, _state):
-        # Window-level fallback for keyboard control. Do not steal keys while
-        # the user is typing into a search or other text field.
         focus = self.window.get_focus() if self.window else None
         if isinstance(focus, (Gtk.Entry, Gtk.TextView, Gtk.SearchEntry)):
             return False
@@ -2295,7 +2274,7 @@ class IdcTvPley(Gtk.Application):
         return False
 
     def _fullscreen_key_pressed(self, _controller, keyval, _keycode, _state):
-        if keyval == 65307:  # Escape
+        if keyval == 65307:
             self._leave_fullscreen()
             return True
         if keyval in (65361, 65363) and self.current_channel:
@@ -2305,37 +2284,20 @@ class IdcTvPley(Gtk.Application):
 
     def _fullscreen_mouse_button_pressed(self, gesture, _n_press, _x, _y):
         button = gesture.get_current_button()
-        if button == 8:  # Mouse Back / previous channel
+        if button == 8:
             self.play_adjacent_channel(-1)
-            return
-        if button == 9:  # Mouse Forward / next channel
+        elif button == 9:
             self.play_adjacent_channel(1)
-            return
 
     def _leave_fullscreen(self):
-        fullscreen_window = self.fullscreen_window
-        if not fullscreen_window:
+        if not self.window:
             self.is_fullscreen = False
             return
-        # Return the video into its reserved slot instead of appending it to
-        # the end of the VBox. The slot keeps the controls' allocation stable.
-        fullscreen_window.set_child(None)
-        self.video_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
-        self.fullscreen_window = None
+        self.window.unfullscreen()
         self.is_fullscreen = False
-        fullscreen_window.destroy()
-        if self.fullscreen_parent and self.video_area.get_parent() is None:
-            if self.video_layout_slot.get_parent() is self.fullscreen_parent:
-                self.fullscreen_parent.insert_child_after(self.video_area, self.channel_info)
-                self.fullscreen_parent.remove(self.video_layout_slot)
-            else:
-                self.fullscreen_parent.insert_child_after(self.video_area, self.channel_info)
-        if self.window:
-            self.window.present()
-            self.window.queue_resize()
-        if self.fullscreen_parent:
-            self.fullscreen_parent.queue_resize()
-        return
+        self.window.present()
+        if hasattr(self, "mpv_area"):
+            self.mpv_area.grab_focus()
 
     def play_selected(self, _button=None):
         row = self.channel_list.get_selected_row()
