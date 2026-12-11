@@ -381,6 +381,7 @@ class IdcTvPley(Gtk.Application):
         self.main_notebook = Gtk.Notebook()
         self.main_notebook.set_scrollable(True)
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.outer = outer
         self.main_notebook.append_page(outer, Gtk.Label(label=_("Плеер")))
         self.window.set_child(self.main_notebook)
         header = Gtk.HeaderBar()
@@ -427,6 +428,7 @@ class IdcTvPley(Gtk.Application):
         self.video_refresh_button.set_visible(False)
         header.pack_start(self.video_refresh_button)
         main = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.main = main
         outer.append(main)
         sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.sidebar = sidebar
@@ -2237,7 +2239,8 @@ class IdcTvPley(Gtk.Application):
         # Remove the normal layout's padding in fullscreen so the video reaches
         # every edge instead of leaving a bright GTK-themed frame.
         self._fullscreen_saved_margins = []
-        for widget in (getattr(self, "content", None), getattr(self, "right_panel", None),
+        for widget in (getattr(self, "outer", None), getattr(self, "main", None),
+                       getattr(self, "content", None), getattr(self, "right_panel", None),
                        getattr(self, "video_area", None)):
             if widget is not None:
                 self._fullscreen_saved_margins.append((
@@ -2253,13 +2256,19 @@ class IdcTvPley(Gtk.Application):
             provider = Gtk.CssProvider()
             provider.load_from_data(b"""
                 window.fullscreen-video,
+                window.fullscreen-video notebook,
+                window.fullscreen-video notebook > stack,
+                window.fullscreen-video notebook > stack > box,
                 window.fullscreen-video .video-surface,
+                window.fullscreen-video paned,
+                window.fullscreen-video box,
                 window.fullscreen-video glarea,
                 window.fullscreen-video picture {
                     background-color: #000000;
                     border: 0;
                     box-shadow: none;
                     outline: 0;
+                    padding: 0;
                 }
             """)
             Gtk.StyleContext.add_provider_for_display(
