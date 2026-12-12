@@ -370,8 +370,7 @@ class IdcTvPley(Gtk.Application):
             self.window.present()
             return
         self.window = Gtk.ApplicationWindow(application=self, title="IDC TV Player")
-        # Start with a substantially larger window; the desktop may clamp it to available screen space.
-        self.window.set_default_size(2200, 1440)
+        self.window.set_default_size(1100, 720)
         main_key_controller = Gtk.EventControllerKey.new()
         main_key_controller.connect("key-pressed", self._player_key_pressed)
         self.window.add_controller(main_key_controller)
@@ -553,7 +552,7 @@ class IdcTvPley(Gtk.Application):
         # The video itself uses CONTAIN, so neither the widget nor the image stretches.
         self.video_frame = Gtk.AspectFrame.new(0.5, 0.5, 16 / 9, False)
         self.video_frame.set_hexpand(True)
-        self.video_frame.set_vexpand(False)  # Normal window: keep the player at its natural 16:9 height.
+        self.video_frame.set_vexpand(False)
         self.video_frame.set_size_request(240, 135)
         self.video_frame.set_child(self.video_area)
         # Track movement directly over the video surface as well as the window:
@@ -2433,10 +2432,6 @@ class IdcTvPley(Gtk.Application):
             self._fullscreen_saved_tabs = self.main_notebook.get_show_tabs()
             self.main_notebook.set_show_tabs(False)
         self.is_fullscreen = True
-        # Let the 16:9 frame grow with the fullscreen window; otherwise the video
-        # remains at its normal-window height even though the window is fullscreen.
-        if hasattr(self, "video_frame"):
-            self.video_frame.set_vexpand(True)
         self.seek_row.set_visible(True)
         self._fullscreen_seek_visible = True
         self.window.fullscreen()
@@ -2571,8 +2566,6 @@ class IdcTvPley(Gtk.Application):
         self._fullscreen_seek_visible = True
         self.window.unfullscreen()
         self.is_fullscreen = False
-        if hasattr(self, "video_frame"):
-            self.video_frame.set_vexpand(False)
         self.window.remove_css_class("fullscreen-video")
         for widget, top, bottom, start, end in (getattr(self, "_fullscreen_saved_margins", []) or []):
             widget.set_margin_top(top)
