@@ -230,9 +230,8 @@ class EmbeddedMPVArea(Gtk.GLArea):
                 # Fill the resized player area instead of leaving black side bars.
                 # MPV crops a little from the edges when the window aspect differs.
                 panscan=1.0,
-                cache="yes", **{"cache-secs": 45, "demuxer-readahead-secs": 45,
-                                "demuxer-max-bytes": "192MiB", "demuxer-max-back-bytes": "32MiB",
-                                "network-timeout": 15, "sub-auto": "no",
+                cache="yes", **{"cache-secs": 30, "demuxer-readahead-secs": 30,
+                                "demuxer-max-bytes": "128MiB", "sub-auto": "no",
                                 "sid": "no", "input-default-bindings": "no",
                                 "input-vo-keyboard": "no", "osc": "no"}
             )
