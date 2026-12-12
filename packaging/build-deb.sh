@@ -5,7 +5,7 @@ VERSION="${VERSION:-0.3.24}"
 STAGE="$ROOT/build/package"
 OUT="$ROOT/dist"
 rm -rf "$STAGE"
-mkdir -p "$STAGE/DEBIAN" "$STAGE/usr/bin" "$STAGE/usr/lib/idctv-pley" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/scalable/apps"
+mkdir -p "$OUT" "$STAGE/DEBIAN" "$STAGE/usr/bin" "$STAGE/usr/lib/idctv-pley" "$STAGE/usr/share/applications" "$STAGE/usr/share/icons/hicolor/scalable/apps"
 install -m 0755 "$ROOT/src/idctv_pley.py" "$STAGE/usr/lib/idctv-pley/idctv_pley.py"
 install -m 0644 "$ROOT/src/idctv_volume.lua" "$STAGE/usr/lib/idctv-pley/idctv_volume.lua"
 cat > "$STAGE/usr/bin/idctv-pley" <<'LAUNCHER'
