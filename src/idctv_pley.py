@@ -320,6 +320,7 @@ class IdcTvPley(Gtk.Application):
         self._seek_dragging = False
         self.video_positions = {}
         self._video_rows = {}
+        self._video_row_widgets = {}
         self._thumbnail_scan_running = False
         self._video_scan_running = False
         self._video_library_loaded = False
@@ -2061,44 +2062,52 @@ class IdcTvPley(Gtk.Application):
             return GLib.SOURCE_REMOVE
         end = min(start + 30, len(videos))
         for video in videos[start:end]:
-            row = Gtk.ListBoxRow()
-            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            box.set_margin_top(6)
-            box.set_margin_bottom(6)
-            box.set_margin_start(9)
-            box.set_margin_end(9)
-            icon = Gtk.Image.new_from_icon_name("video-x-generic")
-            # Larger movie posters in the video library (2× previous size).
-            icon.set_pixel_size(80)
-            icon.set_size_request(224, 136)
-            icon.set_valign(Gtk.Align.CENTER)
-            poster = getattr(video, "poster_path", "")
-            if poster and os.path.isfile(poster):
-                try:
-                    icon.set_from_file(poster)
-                except Exception:
-                    pass
-            labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            labels.set_hexpand(True)
-            title = Gtk.Label()
-            title.set_markup("<b>" + GLib.markup_escape_text(video.name) + "</b>")
-            title.set_halign(Gtk.Align.START)
-            title.set_ellipsize(3)
-            subtitle_text = " · ".join(part for part in (
-                video.genre,
-                (str(video.length_minutes) + _(" мин.")) if video.length_minutes else "",
-                video.group,
-            ) if part)
-            subtitle = Gtk.Label(label=subtitle_text)
-            subtitle.add_css_class("dim-label")
-            subtitle.set_halign(Gtk.Align.START)
-            subtitle.set_ellipsize(3)
-            labels.append(title)
-            labels.append(subtitle)
-            box.append(icon)
-            box.append(labels)
-            row.set_child(box)
-            row.channel = video
+            cached = self._video_row_widgets.get(video.url)
+            if cached:
+                # Reattach the existing GTK row instead of recreating its
+                # widgets and decoding its poster on every TV/video switch.
+                row, icon = cached
+                row.channel = video
+            else:
+                row = Gtk.ListBoxRow()
+                box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                box.set_margin_top(6)
+                box.set_margin_bottom(6)
+                box.set_margin_start(9)
+                box.set_margin_end(9)
+                icon = Gtk.Image.new_from_icon_name("video-x-generic")
+                # Larger movie posters in the video library (2× previous size).
+                icon.set_pixel_size(80)
+                icon.set_size_request(224, 136)
+                icon.set_valign(Gtk.Align.CENTER)
+                poster = getattr(video, "poster_path", "")
+                if poster and os.path.isfile(poster):
+                    try:
+                        icon.set_from_file(poster)
+                    except Exception:
+                        pass
+                labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+                labels.set_hexpand(True)
+                title = Gtk.Label()
+                title.set_markup("<b>" + GLib.markup_escape_text(video.name) + "</b>")
+                title.set_halign(Gtk.Align.START)
+                title.set_ellipsize(3)
+                subtitle_text = " · ".join(part for part in (
+                    video.genre,
+                    (str(video.length_minutes) + _(" мин.")) if video.length_minutes else "",
+                    video.group,
+                ) if part)
+                subtitle = Gtk.Label(label=subtitle_text)
+                subtitle.add_css_class("dim-label")
+                subtitle.set_halign(Gtk.Align.START)
+                subtitle.set_ellipsize(3)
+                labels.append(title)
+                labels.append(subtitle)
+                box.append(icon)
+                box.append(labels)
+                row.set_child(box)
+                row.channel = video
+                self._video_row_widgets[video.url] = (row, icon)
             self._video_rows[video.url] = icon
             self.channel_list.append(row)
 
