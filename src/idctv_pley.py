@@ -8,7 +8,7 @@ import locale
 import hashlib
 import json
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import re
 import socket
 import subprocess
@@ -307,7 +307,7 @@ class IdcTvPley(Gtk.Application):
         self.group_order = []
         self._channel_rows = {}
         # Limit background image work: one thread per channel caused CPU and I/O spikes.
-        self._logo_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="idctv-logo")
+        self._logo_executor = ThreadPoolExecutor(max_workers=6, thread_name_prefix="idctv-logo")
         self._current_logo_jobs = set()
         self.current_channel = None
         self.player_pipeline = None
@@ -320,9 +320,19 @@ class IdcTvPley(Gtk.Application):
         self._seek_dragging = False
         self.video_positions = {}
         self._video_rows = {}
+        self._video_row_widgets = {}
         self._thumbnail_scan_running = False
+        # Remember thumbnail attempts for the current library so switching views
+        # does not repeatedly stat every file on a slow SMB/GVfs share.
+        self._thumbnail_processed_urls = set()
         self._video_scan_running = False
+        self._video_library_loaded = False
         self._video_list_generation = 0
+        self._video_rows_building = False
+        self._video_rows_ready = False
+        self._video_rows_query = None
+        self._video_preload_saved_visible = None
+        self._video_preload_visible_videos = []
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/idctv-pley-{os.getuid()}"
         os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
         self.volume_event_socket = os.path.join(runtime_dir, "idctv-pley-volume.sock")
@@ -501,10 +511,22 @@ class IdcTvPley(Gtk.Application):
         self.channel_scroll = channel_scroll
         channel_scroll.set_min_content_width(125)
         channel_scroll.set_propagate_natural_width(False)
+        # Keep TV and video rows in separate list widgets. Switching views then
+        # only changes the visible child; it never detaches/re-attaches hundreds
+        # of GTK rows or triggers a full relayout of the other library.
+        self.library_stack = Gtk.Stack()
+        self.library_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.library_stack.set_hexpand(True)
+        self.library_stack.set_vexpand(True)
         self.channel_list = Gtk.ListBox()
         self.channel_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.channel_list.connect("row-activated", self._row_activated)
-        channel_scroll.set_child(self.channel_list)
+        self.video_list = Gtk.ListBox()
+        self.video_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.video_list.connect("row-activated", self._row_activated)
+        self.library_stack.add_named(self.channel_list, "tv")
+        self.library_stack.add_named(self.video_list, "videos")
+        channel_scroll.set_child(self.library_stack)
         split.set_start_child(channel_scroll)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -1254,6 +1276,7 @@ class IdcTvPley(Gtk.Application):
             return
         self.view_mode = key if key in ("favorites", "recent", "videos") else "all"
         is_videos = self.view_mode == "videos"
+        self.library_stack.set_visible_child_name("videos" if is_videos else "tv")
         # Make previous/next semantics explicit: in the library they switch videos,
         # elsewhere they switch channels. These buttons do not rewind the current file.
         if is_videos:
@@ -1275,7 +1298,25 @@ class IdcTvPley(Gtk.Application):
         if is_videos:
             self.split.set_position(290)
             self.video_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
-            self.refresh_video_library()
+            # Switching back from TV should reuse the already scanned library.
+            # A fresh recursive scan is performed only on first entry or when
+            # the user explicitly presses Refresh / changes a video folder.
+            if self._video_library_loaded:
+                # The list may already be getting built in the background since
+                # startup. Reuse that in-progress build instead of restarting it
+                # on the first switch to Videos.
+                query = self.search.get_text().strip().casefold()
+                if not self._video_rows_building and (
+                    not self._video_rows_ready or self._video_rows_query != query
+                ):
+                    self.populate_video_library()
+                else:
+                    # Reuse the hidden list prepared during startup; do not
+                    # recreate GTK rows on the first switch to Videos.
+                    self.visible_channels = list(self._video_preload_visible_videos)
+                self._start_thumbnail_scan()
+            else:
+                self.refresh_video_library()
         else:
             self.split.set_position(340)
             self.populate_channels()
@@ -1483,9 +1524,30 @@ class IdcTvPley(Gtk.Application):
         if self.view_mode == "videos":
             self.populate_video_library()
             return
+        query = self.search.get_text().strip().casefold() if hasattr(self, "search") else ""
+        # TV/channel rows include many GTK widgets and logos. Keep the existing
+        # widget tree when returning from the video library if the channel view
+        # data and filters have not changed.
+        channel_signature = tuple(
+            (c.name, c.url, c.group, c.logo) for c in self.channels
+        )
+        cache_key = (
+            self.view_mode, query, channel_signature,
+            tuple(sorted(self.favorites)), tuple(self.recent),
+            tuple((item.get("name"), item.get("url"), item.get("group"), item.get("logo"))
+                  for item in self.recent_channels),
+            tuple(self.group_order),
+            tuple(sorted(getattr(self, "_group_expanded", {}).items())),
+        )
+        if getattr(self, "_channel_view_cache_key", None) == cache_key:
+            # The TV list remains mounted in its own stack page while videos are
+            # shown, so returning to TV requires no row rebuild or widget churn.
+            # Restore the TV candidates too: populate_video_library() replaces
+            # visible_channels with the video list while the TV page is hidden.
+            self.visible_channels = list(getattr(self, "_channel_view_visible_channels", self.channels))
+            return
         while row := self.channel_list.get_row_at_index(0):
             self.channel_list.remove(row)
-        query = self.search.get_text().strip().casefold() if hasattr(self, "search") else ""
         by_url = {c.url: c for c in self.channels}
         if self.view_mode == "recent":
             candidates = [Channel(item.get("name") or item.get("url", "Канал"), item.get("url", ""), item.get("group", "Без категории"), item.get("logo", "")) for item in self.recent_channels if item.get("url")]
@@ -1617,6 +1679,17 @@ class IdcTvPley(Gtk.Application):
                 self._save_state()
 
             toggle.connect("clicked", toggle_group)
+
+        self._channel_view_cache_key = cache_key
+        self._channel_view_visible_channels = list(self.visible_channels)
+        self._channel_view_rows = []
+        index = 0
+        while True:
+            cached_row = self.channel_list.get_row_at_index(index)
+            if cached_row is None:
+                break
+            self._channel_view_rows.append(cached_row)
+            index += 1
 
     def _drop_group_on_header(self, _target, dragged_name, _x, _y, target_name):
         """Move a dragged group before the target group and persist its position."""
@@ -1904,6 +1977,9 @@ class IdcTvPley(Gtk.Application):
         """Mount supported GVfs network folders with native authentication, then scan."""
         if self._video_scan_running:
             return
+        # Explicit refresh may include newly added/changed files: allow their
+        # thumbnails to be checked again. Ordinary view switches never reset it.
+        self._thumbnail_processed_urls.clear()
         self._video_scan_running = True
         if hasattr(self, "status"):
             self.status.set_text(_("Подключение сетевых папок…"))
@@ -2020,22 +2096,31 @@ class IdcTvPley(Gtk.Application):
             return GLib.SOURCE_REMOVE
         if found or not unavailable or not self.library_videos:
             self.library_videos = sorted(found.values(), key=lambda item: item.name.casefold())
+        self._video_library_loaded = True
         if error:
             self.status.set_text(_("Ошибка сканирования видеотеки: ") + error)
-        elif self.view_mode == "videos":
-            self.populate_video_library()
         else:
             self.status.set_text(f"Видеотека обновлена: {len(self.library_videos)} файлов")
+        # Prepare the hidden video list during startup too, so the first click
+        # only reveals an already populated view instead of creating every row.
+        self.populate_video_library()
         self._start_thumbnail_scan()
         return GLib.SOURCE_REMOVE
 
     def populate_video_library(self):
         """Rebuild the video list in small batches to keep GTK responsive."""
+        # Keep references to detached TV rows so navigate() can reattach
+        # them instantly when returning from the video library.
         self._video_list_generation += 1
         generation = self._video_list_generation
-        while row := self.channel_list.get_row_at_index(0):
-            self.channel_list.remove(row)
+        self._video_rows_building = True
+        self._video_rows_ready = False
+        if self.view_mode != "videos" and self._video_preload_saved_visible is None:
+            self._video_preload_saved_visible = list(self.visible_channels)
+        while row := self.video_list.get_row_at_index(0):
+            self.video_list.remove(row)
         query = self.search.get_text().strip().casefold()
+        self._video_rows_query = query
         recent_order = {item.get("url"): index for index, item in enumerate(self.video_recent)}
         videos = [
             item for item in self.library_videos
@@ -2043,66 +2128,83 @@ class IdcTvPley(Gtk.Application):
             or query in item.description.casefold()
         ]
         videos.sort(key=lambda item: (0, recent_order[item.url]) if item.url in recent_order else (1, item.name.casefold()))
-        self.visible_channels = videos
+        self._video_preload_visible_videos = videos
+        if self.view_mode == "videos":
+            self.visible_channels = videos
         self._video_rows = {}
         self._append_video_rows_batch(videos, 0, generation)
 
     def _append_video_rows_batch(self, videos, start, generation):
-        if generation != self._video_list_generation or self.view_mode != "videos":
+        if generation != self._video_list_generation:
             return GLib.SOURCE_REMOVE
         end = min(start + 30, len(videos))
         for video in videos[start:end]:
-            row = Gtk.ListBoxRow()
-            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            box.set_margin_top(6)
-            box.set_margin_bottom(6)
-            box.set_margin_start(9)
-            box.set_margin_end(9)
-            icon = Gtk.Image.new_from_icon_name("video-x-generic")
-            # Larger movie posters in the video library (2× previous size).
-            icon.set_pixel_size(80)
-            icon.set_size_request(224, 136)
-            icon.set_valign(Gtk.Align.CENTER)
-            poster = getattr(video, "poster_path", "")
-            if poster and os.path.isfile(poster):
-                try:
-                    icon.set_from_file(poster)
-                except Exception:
-                    pass
-            labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            labels.set_hexpand(True)
-            title = Gtk.Label()
-            title.set_markup("<b>" + GLib.markup_escape_text(video.name) + "</b>")
-            title.set_halign(Gtk.Align.START)
-            title.set_ellipsize(3)
-            subtitle_text = " · ".join(part for part in (
-                video.genre,
-                (str(video.length_minutes) + _(" мин.")) if video.length_minutes else "",
-                video.group,
-            ) if part)
-            subtitle = Gtk.Label(label=subtitle_text)
-            subtitle.add_css_class("dim-label")
-            subtitle.set_halign(Gtk.Align.START)
-            subtitle.set_ellipsize(3)
-            labels.append(title)
-            labels.append(subtitle)
-            box.append(icon)
-            box.append(labels)
-            row.set_child(box)
-            row.channel = video
+            cached = self._video_row_widgets.get(video.url)
+            if cached:
+                # Reattach the existing GTK row instead of recreating its
+                # widgets and decoding its poster on every TV/video switch.
+                row, icon = cached
+                row.channel = video
+            else:
+                row = Gtk.ListBoxRow()
+                box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                box.set_margin_top(6)
+                box.set_margin_bottom(6)
+                box.set_margin_start(9)
+                box.set_margin_end(9)
+                icon = Gtk.Image.new_from_icon_name("video-x-generic")
+                # Larger movie posters in the video library (2× previous size).
+                icon.set_pixel_size(80)
+                icon.set_size_request(224, 136)
+                icon.set_valign(Gtk.Align.CENTER)
+                poster = getattr(video, "poster_path", "")
+                if poster and os.path.isfile(poster):
+                    try:
+                        icon.set_from_file(poster)
+                    except Exception:
+                        pass
+                labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+                labels.set_hexpand(True)
+                title = Gtk.Label()
+                title.set_markup("<b>" + GLib.markup_escape_text(video.name) + "</b>")
+                title.set_halign(Gtk.Align.START)
+                title.set_ellipsize(3)
+                subtitle_text = " · ".join(part for part in (
+                    video.genre,
+                    (str(video.length_minutes) + _(" мин.")) if video.length_minutes else "",
+                    video.group,
+                ) if part)
+                subtitle = Gtk.Label(label=subtitle_text)
+                subtitle.add_css_class("dim-label")
+                subtitle.set_halign(Gtk.Align.START)
+                subtitle.set_ellipsize(3)
+                labels.append(title)
+                labels.append(subtitle)
+                box.append(icon)
+                box.append(labels)
+                row.set_child(box)
+                row.channel = video
+                self._video_row_widgets[video.url] = (row, icon)
             self._video_rows[video.url] = icon
-            self.channel_list.append(row)
+            self.video_list.append(row)
 
         if end < len(videos):
             GLib.timeout_add(1, self._append_video_rows_batch, videos, end, generation)
             return GLib.SOURCE_REMOVE
 
-        self.status.set_text(f"Видеотека: {len(videos)} из {len(self.library_videos)} видео · папок: {len(self.video_folders)}")
-        if not self.video_folders:
-            self.video_hint.set_text(_("Добавьте папку кнопкой «＋ Папка видео», чтобы создать локальную видеотеку."))
-        elif not self.library_videos:
-            self.video_hint.set_text(_("В выбранных папках видеофайлы не найдены. Проверьте папки и нажмите «Обновить видео»."))
-        self._save_state()
+        self._video_rows_building = False
+        self._video_rows_ready = True
+        if self.view_mode == "videos":
+            self.status.set_text(f"Видеотека: {len(videos)} из {len(self.library_videos)} видео · папок: {len(self.video_folders)}")
+            if not self.video_folders:
+                self.video_hint.set_text(_("Добавьте папку кнопкой «＋ Папка видео», чтобы создать локальную видеотеку."))
+            elif not self.library_videos:
+                self.video_hint.set_text(_("В выбранных папках видеофайлы не найдены. Проверьте папки и нажмите «Обновить видео»."))
+            self._save_state()
+        elif self._video_preload_saved_visible is not None:
+            # Background preparation must not replace the TV channel selection.
+            self.visible_channels = self._video_preload_saved_visible
+        self._video_preload_saved_visible = None
         return GLib.SOURCE_REMOVE
 
     def _start_thumbnail_scan(self):
@@ -2110,45 +2212,67 @@ class IdcTvPley(Gtk.Application):
             return
         self._thumbnail_scan_running = True
 
+        def make_thumbnail(video, cache_dir):
+            if not video.url.startswith("file://"):
+                return None
+            try:
+                path = Path(urllib.request.url2pathname(urlparse(video.url).path))
+                if not path.is_file():
+                    return None
+                existing_poster = getattr(video, "poster_path", "")
+                if existing_poster and os.path.isfile(existing_poster):
+                    return (video.url, existing_poster)
+                key = hashlib.sha256(f"{video.url}:{path.stat().st_mtime_ns}".encode("utf-8")).hexdigest()
+                poster = cache_dir / f"{key}.jpg"
+                if not poster.is_file():
+                    temp = cache_dir / f"{key}.tmp.jpg"
+                    result = subprocess.run(
+                        ["nice", "-n", "10", "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                         "-threads", "1", "-ss", "00:00:03", "-i", str(path), "-frames:v", "1",
+                         "-vf", "scale=180:110:force_original_aspect_ratio=decrease",
+                         "-y", str(temp)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        timeout=8, check=False,
+                    )
+                    if result.returncode != 0 or not temp.is_file() or temp.stat().st_size == 0:
+                        temp.unlink(missing_ok=True)
+                        return None
+                    temp.replace(poster)
+                video.poster_path = str(poster)
+                return (video.url, str(poster))
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                return None
+
         def worker():
             try:
                 cache_dir = Path.home() / ".cache" / "idctv-pley" / "posters"
                 cache_dir.mkdir(parents=True, exist_ok=True)
-                for video in list(self.library_videos):
-                    if not video.url.startswith("file://"):
-                        continue
-                    try:
-                        path = Path(urllib.request.url2pathname(urlparse(video.url).path))
-                        if not path.is_file():
-                            continue
-                        existing_poster = getattr(video, "poster_path", "")
-                        if existing_poster and os.path.isfile(existing_poster):
-                            GLib.idle_add(self._update_video_thumbnail, video.url, existing_poster)
-                            continue
-                        key = hashlib.sha256(f"{video.url}:{path.stat().st_mtime_ns}".encode("utf-8")).hexdigest()
-                        poster = cache_dir / f"{key}.jpg"
-                        if not poster.is_file():
-                            temp = cache_dir / f"{key}.tmp.jpg"
-                            result = subprocess.run(
-                                ["nice", "-n", "10", "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-                                 "-threads", "1", "-ss", "00:00:03", "-i", str(path), "-frames:v", "1",
-                                 "-vf", "scale=180:110:force_original_aspect_ratio=decrease",
-                                 "-y", str(temp)],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                timeout=20, check=False,
-                            )
-                            if result.returncode != 0 or not temp.is_file() or temp.stat().st_size == 0:
-                                temp.unlink(missing_ok=True)
-                                continue
-                            temp.replace(poster)
-                        video.poster_path = str(poster)
-                        GLib.idle_add(self._update_video_thumbnail, video.url, str(poster))
-                    except (OSError, ValueError, subprocess.TimeoutExpired):
-                        continue
+                # Skip files already handled during this library session. Without
+                # this guard, every TV/video switch schedules a worker for every file
+                # and performs repeated filesystem checks on network shares.
+                videos = [item for item in self.library_videos
+                          if item.url not in self._thumbnail_processed_urls]
+                self._thumbnail_processed_urls.update(item.url for item in videos)
+                if not videos:
+                    return
+                # Prioritize the currently displayed list so its covers appear first.
+                visible_urls = {item.url for item in self.visible_channels} if self.view_mode == "videos" else set()
+                videos.sort(key=lambda item: 0 if item.url in visible_urls else 1)
+                # Parallel extraction prevents a slow SMB file from blocking every
+                # following cover. The UI remains responsive while thumbnails load.
+                with ThreadPoolExecutor(max_workers=5, thread_name_prefix="idctv-thumb") as pool:
+                    futures = [pool.submit(make_thumbnail, video, cache_dir) for video in videos]
+                    for future in as_completed(futures):
+                        try:
+                            result = future.result()
+                        except Exception:
+                            result = None
+                        if result:
+                            GLib.idle_add(self._update_video_thumbnail, result[0], result[1])
             finally:
                 self._thumbnail_scan_running = False
 
-        threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(target=worker, daemon=True, name="idctv-thumbnail-scan").start()
 
     def _update_video_thumbnail(self, uri, path):
         image = self._video_rows.get(uri)
@@ -2179,7 +2303,8 @@ class IdcTvPley(Gtk.Application):
             return
         current_url = self.current_channel.url if self.current_channel else None
         if current_url is None:
-            row = self.channel_list.get_selected_row()
+            active_list = self.video_list if self.view_mode == "videos" else self.channel_list
+            row = active_list.get_selected_row()
             selected = getattr(row, "channel", None) if row else None
             current_url = selected.url if selected else None
         index = next((i for i, channel in enumerate(candidates) if channel.url == current_url), -1)
@@ -2195,7 +2320,7 @@ class IdcTvPley(Gtk.Application):
             # Gtk.ListBoxRow so play_selected() doesn't reuse the old selection.
             index = 0
             while True:
-                candidate_row = self.channel_list.get_row_at_index(index)
+                candidate_row = self.video_list.get_row_at_index(index)
                 if candidate_row is None:
                     break
                 candidate = getattr(candidate_row, "channel", None)
@@ -2205,7 +2330,7 @@ class IdcTvPley(Gtk.Application):
                 index += 1
         if row:
             row.set_visible(True)
-            self.channel_list.select_row(row)
+            (self.video_list if self.view_mode == "videos" else self.channel_list).select_row(row)
         self.play_selected()
         # Starting a new MPV item can move keyboard focus away from the video
         # surface. Restore it so repeated Left/Right presses keep switching.
@@ -2460,7 +2585,8 @@ class IdcTvPley(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def play_selected(self, _button=None):
-        row = self.channel_list.get_selected_row()
+        active_list = self.video_list if self.view_mode == "videos" else self.channel_list
+        row = active_list.get_selected_row()
         channel = getattr(row, "channel", None) if row else self.current_channel
         if not channel:
             self.status.set_text("Сначала выберите канал в списке.")
