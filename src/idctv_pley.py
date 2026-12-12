@@ -8,7 +8,7 @@ import locale
 import hashlib
 import json
 import os
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import re
 import socket
 import subprocess
@@ -2161,7 +2161,12 @@ class IdcTvPley(Gtk.Application):
                 # Parallel extraction prevents a slow SMB file from blocking every
                 # following cover. The UI remains responsive while thumbnails load.
                 with ThreadPoolExecutor(max_workers=3, thread_name_prefix="idctv-thumb") as pool:
-                    for result in pool.map(lambda video: make_thumbnail(video, cache_dir), videos):
+                    futures = [pool.submit(make_thumbnail, video, cache_dir) for video in videos]
+                    for future in as_completed(futures):
+                        try:
+                            result = future.result()
+                        except Exception:
+                            result = None
                         if result:
                             GLib.idle_add(self._update_video_thumbnail, result[0], result[1])
             finally:
