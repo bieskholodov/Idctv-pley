@@ -1651,10 +1651,14 @@ class IdcTvPley(Gtk.Application):
             toggle.connect("clicked", toggle_group)
 
         self._channel_view_cache_key = cache_key
-        self._channel_view_rows = [
-            self.channel_list.get_row_at_index(index)
-            for index in range(self.channel_list.get_children().get_n_items())
-        ]
+        self._channel_view_rows = []
+        index = 0
+        while True:
+            cached_row = self.channel_list.get_row_at_index(index)
+            if cached_row is None:
+                break
+            self._channel_view_rows.append(cached_row)
+            index += 1
 
     def _drop_group_on_header(self, _target, dragged_name, _x, _y, target_name):
         """Move a dragged group before the target group and persist its position."""
