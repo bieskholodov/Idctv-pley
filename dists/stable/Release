@@ -5,20 +5,20 @@ Codename: stable
 Architectures: all
 Components: main
 Description: IDC TV Player APT repository
-Date: Sat, 12 Dec 2026 15:26:35 +0000
+Date: Sat, 12 Dec 2026 15:27:08 +0000
 MD5Sum:
- ddbc2397a31ae8ab64a91115a2be9303              189 Release
- d69cd45c9b058f0e1b0d8e81c0e0c67f              892 main/binary-all/Packages
- adb6dd241245e9a289099d5607f30e09              562 main/binary-all/Packages.gz
+ 6cd26fc6bd10bb3113745a9fceecd209              189 Release
+ 1ef6512a177451d4ad3969f46679c00e              892 main/binary-all/Packages
+ 2646cd336a1408a4f24f859d2f1285ad              563 main/binary-all/Packages.gz
 SHA1:
- c0e638962364946c6f01a9b8a863eeeab33d9434              189 Release
- aaf76a0c7dddb1ce3f4a821300023c02b8fd6f6c              892 main/binary-all/Packages
- 1ff2e8350d847d305802b74ebc68e98f801802ef              562 main/binary-all/Packages.gz
+ 2a6ec9ae3a8e6e14d06458a7e114bafab6c1d7d3              189 Release
+ 1208c963b43b41879dd6e333aa84d37cbe23f16d              892 main/binary-all/Packages
+ c065ec4f94d89d56816fd8e259ed3450f7b3206a              563 main/binary-all/Packages.gz
 SHA256:
- 6328ea36030cf4a9673ab9386d7f0f984c564e2cdd82c511187f090cdd9a69bf              189 Release
- eb3ecb7cf8b5cedc90f7fabe1ac3c35e81d1f1fc24e79a89699fc021b72eae26              892 main/binary-all/Packages
- 4340827f3bb34b178d24bd00e6c3d95c81286dd709ce7684a85b7766f0991b3b              562 main/binary-all/Packages.gz
+ d564a9733e059137710b965dac41cf1d72e7f16989675dd2d4a4b60e0adf6106              189 Release
+ 3ba3bb598b50c048884fe9e2527662b3e2d6f10014e36fe2c744aa9cfd3387f5              892 main/binary-all/Packages
+ 5ee234d5310fb9e180f36a68a0b7b1f6a28bc60f97162dbc970d7042f7b90c05              563 main/binary-all/Packages.gz
 SHA512:
- a4b2bf390459295f3c5e2d6743f6a827fafbe56cd25fb84322df70cae08b3ebc29539b66ba85fa3d81587935afd05e10f81d0edb2fdcccb064ede7cd90a87854              189 Release
- 7f20dc76b6b8f039ad864fc3de167f14413fdba9827c0f2c943642a70af6fdc45f61d6afb0730cb0521fd298b78f8745f90a0fea5502bc68af1ca3f42d630662              892 main/binary-all/Packages
- 9448e54aaf4e933a0ee3b43c49d5a67f055530584777c21d8ce521df548ba86b28d99651f8b6b1d33a3f162a672ad4c25e7dd033113dbc63e40ee6eccdf6f748              562 main/binary-all/Packages.gz
+ ea58447e6261e6e2d9ecd3719762919933d2188a43c185c8540129a91990a5195b71f64cfaf26bbc025b6482f0777ae4b88aa94f986e84f7b2ec187706c14c3a              189 Release
+ 42e4c2c303e67efb807926b9ccf55145d61b6dd1972b971cf089b088012930db2e9e06d3a5006acb1d59de9b2cce0f493e2d8e5537669331fd7ec8cf0d1b8a8d              892 main/binary-all/Packages
+ d3d984098b68b3b329c1eb8fcc498c6852a71dc65b76252c1011fc0df540e5264275ef4da0809665df21e0c733e5cfacebcd5ad174217cf76f3d40376889f126              563 main/binary-all/Packages.gz
