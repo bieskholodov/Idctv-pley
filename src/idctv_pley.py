@@ -2059,6 +2059,10 @@ class IdcTvPley(Gtk.Application):
 
     def populate_video_library(self):
         """Rebuild the video list in small batches to keep GTK responsive."""
+        # The TV channels and videos share one Gtk.ListBox. Once video rows
+        # replace channel rows, the cached TV view is no longer attached and
+        # must be rebuilt (including asynchronously loading channel logos).
+        self._channel_view_cache_key = None
         self._video_list_generation += 1
         generation = self._video_list_generation
         while row := self.channel_list.get_row_at_index(0):
