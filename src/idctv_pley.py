@@ -329,6 +329,8 @@ class IdcTvPley(Gtk.Application):
         self._video_library_loaded = False
         self._video_list_generation = 0
         self._video_rows_building = False
+        self._video_rows_ready = False
+        self._video_rows_query = None
         self._video_preload_saved_visible = None
         self._video_preload_visible_videos = []
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/idctv-pley-{os.getuid()}"
@@ -1303,11 +1305,14 @@ class IdcTvPley(Gtk.Application):
                 # The list may already be getting built in the background since
                 # startup. Reuse that in-progress build instead of restarting it
                 # on the first switch to Videos.
-                if not self._video_rows_building:
+                query = self.search.get_text().strip().casefold()
+                if not self._video_rows_building and (
+                    not self._video_rows_ready or self._video_rows_query != query
+                ):
                     self.populate_video_library()
                 else:
-                    # The hidden list is already being prepared; expose its
-                    # current video candidates without restarting row creation.
+                    # Reuse the hidden list prepared during startup; do not
+                    # recreate GTK rows on the first switch to Videos.
                     self.visible_channels = list(self._video_preload_visible_videos)
                 self._start_thumbnail_scan()
             else:
@@ -2109,11 +2114,13 @@ class IdcTvPley(Gtk.Application):
         self._video_list_generation += 1
         generation = self._video_list_generation
         self._video_rows_building = True
+        self._video_rows_ready = False
         if self.view_mode != "videos" and self._video_preload_saved_visible is None:
             self._video_preload_saved_visible = list(self.visible_channels)
         while row := self.video_list.get_row_at_index(0):
             self.video_list.remove(row)
         query = self.search.get_text().strip().casefold()
+        self._video_rows_query = query
         recent_order = {item.get("url"): index for index, item in enumerate(self.video_recent)}
         videos = [
             item for item in self.library_videos
@@ -2186,6 +2193,7 @@ class IdcTvPley(Gtk.Application):
             return GLib.SOURCE_REMOVE
 
         self._video_rows_building = False
+        self._video_rows_ready = True
         if self.view_mode == "videos":
             self.status.set_text(f"Видеотека: {len(videos)} из {len(self.library_videos)} видео · папок: {len(self.video_folders)}")
             if not self.video_folders:
