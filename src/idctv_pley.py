@@ -2185,11 +2185,11 @@ class IdcTvPley(Gtk.Application):
                 icon.set_size_request(224, 136)
                 icon.set_valign(Gtk.Align.CENTER)
                 poster = getattr(video, "poster_path", "")
-                if poster and os.path.isfile(poster):
-                    try:
-                        icon.set_from_file(poster)
-                    except Exception:
-                        pass
+                if poster:
+                    # Never decode a potentially large poster on GTK's main thread.
+                    # Scale it in the existing background pool so list construction
+                    # stays responsive even when artwork lives on a slow SMB share.
+                    self._logo_executor.submit(self._decode_video_poster, poster, icon)
                 labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
                 labels.set_hexpand(True)
                 title = Gtk.Label()
@@ -2279,42 +2279,44 @@ class IdcTvPley(Gtk.Application):
                 # and performs repeated filesystem checks on network shares.
                 videos = [item for item in self.library_videos
                           if item.url not in self._thumbnail_processed_urls]
-                self._thumbnail_processed_urls.update(item.url for item in videos)
                 if not videos:
                     return
-                # Prioritize the currently displayed list so its covers appear first.
+                # Prefer the current view, then process only a small batch. A full
+                # SMB library can contain hundreds of files; probing all of them
+                # at startup competes with video playback and delays cover display.
                 visible_urls = {item.url for item in self.visible_channels} if self.view_mode == "videos" else set()
                 videos.sort(key=lambda item: 0 if item.url in visible_urls else 1)
-                # Parallel extraction prevents a slow SMB file from blocking every
-                # following cover. The UI remains responsive while thumbnails load.
-                # Keep a small queue of ffmpeg processes so startup does not
-                # saturate CPU/disk bandwidth or make network shares unresponsive.
-                with ThreadPoolExecutor(max_workers=2, thread_name_prefix="idctv-thumb") as pool:
-                    futures = [pool.submit(make_thumbnail, video, cache_dir) for video in videos]
-                    for future in as_completed(futures):
-                        try:
-                            result = future.result()
-                        except Exception:
-                            result = None
-                        if result:
-                            GLib.idle_add(self._update_video_thumbnail, result[0], result[1])
+                videos = videos[:12]
+                self._thumbnail_processed_urls.update(item.url for item in videos)
+                # Use one low-priority FFmpeg process at a time. This limits CPU,
+                # disk and SMB bandwidth while still filling the first covers.
+                for video in videos:
+                    try:
+                        result = make_thumbnail(video, cache_dir)
+                    except Exception:
+                        result = None
+                    if result:
+                        GLib.idle_add(self._update_video_thumbnail, result[0], result[1])
             finally:
                 self._thumbnail_scan_running = False
 
         threading.Thread(target=worker, daemon=True, name="idctv-thumbnail-scan").start()
 
+    def _decode_video_poster(self, path, image):
+        """Decode and scale cached video artwork off the GTK thread."""
+        try:
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 180, 110, True)
+            if pixbuf:
+                GLib.idle_add(self._set_logo_pixbuf, image, pixbuf)
+        except Exception:
+            pass
+
     def _update_video_thumbnail(self, uri, path):
         image = self._video_rows.get(uri)
         if image:
-            try:
-                image.set_from_file(path)
-            except Exception:
-                pass
+            self._logo_executor.submit(self._decode_video_poster, path, image)
         if self.current_channel and self.current_channel.url == uri:
-            try:
-                self.channel_info_logo.set_from_file(path)
-            except Exception:
-                pass
+            self._logo_executor.submit(self._decode_video_poster, path, self.channel_info_logo)
         return GLib.SOURCE_REMOVE
 
     def _remember_video(self, channel):
