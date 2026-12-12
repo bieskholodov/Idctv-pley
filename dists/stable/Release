@@ -5,20 +5,20 @@ Codename: stable
 Architectures: all
 Components: main
 Description: IDC TV Player APT repository
-Date: Sat, 12 Dec 2026 20:00:52 +0000
+Date: Sat, 12 Dec 2026 21:49:17 +0000
 MD5Sum:
- f063e1b2ff3b24d2a5d95e129f0ec978              189 Release
- 04d8f9fd37bcdd5d6dab1cd63ee64efc              919 main/binary-all/Packages
- f7c54e9c444b7b961513a9c3d8ab5e8e              567 main/binary-all/Packages.gz
+ 922f714e7324125e1f41cf2509f2848f              189 Release
+ 4c59693237f65f786750d9a6677f60cc              919 main/binary-all/Packages
+ 4d9d385665e4747338719fd0a3cc4021              568 main/binary-all/Packages.gz
 SHA1:
- 2f598720a3400b45964e4dabb4ca27b636df8e16              189 Release
- 8ccbe03684ac1c8783dac34aeef28c6e94db5070              919 main/binary-all/Packages
- 61dd9344bbab8081684a809b733c324abf08b3c4              567 main/binary-all/Packages.gz
+ 731be439c0fb288acfcfe3eaef6899c90ebe5ab9              189 Release
+ 60dd6ae32c78161abdd5d66d093859fca94ebeba              919 main/binary-all/Packages
+ 1330b63478967a706e889e06f66c906ae449c5a5              568 main/binary-all/Packages.gz
 SHA256:
- 41dda123152ffa2474c71999297f163403bce6cd5aaa05be991a1940829b4f48              189 Release
- 359b96e5077f4c08fd2c25f1ca46b038560ddee9e1a4fb2fa92d42cf0fa1f893              919 main/binary-all/Packages
- 13ed24f9bbf4b5568dddcdb0d8bd97e16190e48faef02befed80e55c854a263e              567 main/binary-all/Packages.gz
+ efeac41b115e2d8d4beb23552f5ef45113d59913e51a3c7cc37caed3ede88c00              189 Release
+ 704b15af2df5813e547081124a85cf03d693c695d079e12f3bb2b779463b3406              919 main/binary-all/Packages
+ b89da7c8ab5354ba9e7c7b68509f8dc1378aec84ee4565768a589ec81dcae32b              568 main/binary-all/Packages.gz
 SHA512:
- 95a1297868090d4c9ea017a843901a78a69bc28fab40ae9afa9551dd73e358a00ad5693471ab0dcaa5cf6ef872cb81ca7e16352867fed5cde97c2c3d50fd71bd              189 Release
- b2750e6d6e73a819b67282a107dd0df8ad9771f8ca6fda0c787ecf6204660ecf1f8470917517f2c29a2ce3dc3c321a472823f6fe4a8337df9dc2a5251bc6db76              919 main/binary-all/Packages
- 4f07620a17e1166fda82547a146fbc79b9b1dc1ee9dfe74a0be135f165efb048a6e42a4f4cd67abed6bfbbd12c094ae97e5cbed7e9ab09e65246bf9286526482              567 main/binary-all/Packages.gz
+ 72c78da78e556a5146a8e993795a5a91c76bb9b15a33bcc701549ec7ed6c455ed8c718c6c9e8a9d5012b8478cc34b843adc431df381e2860efa55de68c4972a6              189 Release
+ 7736dfd52617a115be71a8bd20758d09576968b89e5b91e8c4a0cd9d4afb6b97058b5edc87699c80e0cd36afad0921bc2ca2a35aeaa3bc93524fba85242f2869              919 main/binary-all/Packages
+ e87dad191f88c80e47c3c24878af8a25c67177738b2645f5063690c5929943d89896376f7e1fd1caf69f5295c3be99440914505b227ec207cff9e3dab9f5422f              568 main/binary-all/Packages.gz
