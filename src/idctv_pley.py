@@ -3483,10 +3483,5 @@ class IdcTvPley(Gtk.Application):
         Gtk.Application.do_shutdown(self)
 
 
-def shutil_which(name):
-    from shutil import which
-    return which(name)
-
-
 if __name__ == "__main__":
     IdcTvPley().run()
