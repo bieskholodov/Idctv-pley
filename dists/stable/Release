@@ -5,20 +5,20 @@ Codename: stable
 Architectures: all
 Components: main
 Description: IDC TV Player APT repository
-Date: Sat, 12 Dec 2026 19:39:48 +0000
+Date: Sat, 12 Dec 2026 19:46:46 +0000
 MD5Sum:
- dfcf4afd1b0e1bb9da35857038a5502e              189 Release
- 4616c0852f68d6cff0421a8d7acb8fa7              919 main/binary-all/Packages
- 089849c343c74c49577bd8b817dd84e6              566 main/binary-all/Packages.gz
+ 0e9225b964f60193a4647eafe9470578              189 Release
+ cf694d85ead6329aefeadb8faf4eb980              919 main/binary-all/Packages
+ 3d232db927b4023dcca5fbb5b2a770c3              567 main/binary-all/Packages.gz
 SHA1:
- 62be23275ff6bcb769fcb997dd140ad7accc282e              189 Release
- 5130608a9a2c7da68660096725ee1808af26e79a              919 main/binary-all/Packages
- 55c72cc1f3878e1a8bc4b854ef7d2a8d013562f5              566 main/binary-all/Packages.gz
+ 84727372a7909c32f415e34231d22bca2485ac72              189 Release
+ fbc45134d8eac31aaf0c7323a4c7ff0f4254ee28              919 main/binary-all/Packages
+ d43d1d4e2eecca66fd3bcac41c39cfb15deba651              567 main/binary-all/Packages.gz
 SHA256:
- 01ccc7aa96427ea04d019c95fa3c56668da2f38085c005efe80fa2c5c63d54fa              189 Release
- 6de8d8efb2b09f0e228717b233d2b39c29be3f45fe914bd6f1711c876f70a461              919 main/binary-all/Packages
- dee1fe27244a858572122377368ecede3ffb7877d1ec5941a3c7869e30b83846              566 main/binary-all/Packages.gz
+ cf56391dca7bba042da1d5e9e9778776a4fb7a8154be29d8afbe43000f1880fb              189 Release
+ 357bcb5908f47109ead91ab73041beea9090c46508951ecdd8f6befe7cdb62de              919 main/binary-all/Packages
+ 20496bb9b8fe28dff5c56217cc68e1e1d636c94fd295e4a2e92130acd18f5d1d              567 main/binary-all/Packages.gz
 SHA512:
- 787c1301be5e621b79cb2fad3506efd7070f6d6bcfbf32fe1c8c0301ce69e2f39a9c2fae11a0606ca1ad2343649cd43a88b89ab0d615fb334e10d7a37b98f370              189 Release
- 052d8760b817c502f306f545e02c978917428678331535245d69a82f176d8ecdcc461bdfac5e31116c9ab4c31a455e3387f060fb5ffdb95f2243386fcde8a403              919 main/binary-all/Packages
- fab37e87ed5d92f49cdc69861641c10b8e4ef053b96e7bd3ac3ffae74f09ee90fb5069da155883dda41bfc32451afcb5e41838cddfea306accd32e71b646a0aa              566 main/binary-all/Packages.gz
+ 5d4955c7a0a7d2193378495439e5c5f925728e7f675a86937864686d64ca09f2cc1da1481887de34ed24b1dda1d27cfdb2d24772fe30b5f08204ae951ea42be9              189 Release
+ 2af93211bcd06484900d6362f830efa10e463be4c904e772c8e1a2b675a61e8fb706592281b5f28ceaddffa05a6cde50d82014a6f4be95b4da1eb5fcc385b5e2              919 main/binary-all/Packages
+ c11c76c8de567dce48067d34d4c7694a9e622ff87d21a9901b3817633c5c19b95ad8233b694350b297be5ceff01e9549c6ba6f1e34f47b11ddd924ed2d1163ae              567 main/binary-all/Packages.gz
