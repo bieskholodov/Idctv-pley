@@ -1,27 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#090d24"/>
-      <stop offset="1" stop-color="#17102f"/>
-    </linearGradient>
-    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#35f5ff"/>
-      <stop offset="0.52" stop-color="#8b5cff"/>
-      <stop offset="1" stop-color="#ff42d0"/>
-    </linearGradient>
-    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
-      <feGaussianBlur stdDeviation="3.2" result="blur"/>
-      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-    <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%">
-      <feGaussianBlur stdDeviation="6"/>
-    </filter>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#020313"/><stop offset="1" stop-color="#07001b"/></linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#00f7ff"/><stop offset=".42" stop-color="#075dff"/><stop offset=".62" stop-color="#7b00ff"/><stop offset="1" stop-color="#ff00d9"/></linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0349a8"/><stop offset=".52" stop-color="#070a38"/><stop offset="1" stop-color="#390052"/></linearGradient>
+    <linearGradient id="play" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#00faff"/><stop offset=".48" stop-color="#087bff"/><stop offset="1" stop-color="#ff00d9"/></linearGradient>
+    <linearGradient id="feet" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#00faff"/><stop offset=".5" stop-color="#165dff"/><stop offset="1" stop-color="#ff00d9"/></linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="wideGlow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="17"/></filter>
   </defs>
-  <rect x="4" y="4" width="120" height="120" rx="27" fill="url(#bg)"/>
-  <path d="M43 24 L55 36 M85 24 L73 36" fill="none" stroke="url(#neon)" stroke-width="4.5" stroke-linecap="round" filter="url(#glow)"/>
-  <rect x="20" y="34" width="88" height="60" rx="11" fill="none" stroke="url(#neon)" stroke-width="5" filter="url(#glow)"/>
-  <rect x="25" y="39" width="78" height="50" rx="7" fill="#10152e" stroke="#25345b" stroke-width="1.5"/>
-  <path d="M55 49 L55 77 L78 63 Z" fill="url(#neon)" filter="url(#glow)"/>
-  <path d="M64 94 V103 M46 105 H82" fill="none" stroke="url(#neon)" stroke-width="4.5" stroke-linecap="round" filter="url(#glow)"/>
-  <path d="M28 112 H100" stroke="#7c5cff" stroke-width="1.5" opacity=".35" filter="url(#softGlow)"/>
+  <rect width="512" height="512" rx="55" fill="url(#bg)"/>
+  <path d="M224 143 L166 88 M288 143 L346 88" fill="none" stroke="url(#neon)" stroke-width="12" stroke-linecap="round" filter="url(#glow)"/>
+  <circle cx="158" cy="78" r="19" fill="#00dfff" stroke="#d8ffff" stroke-width="3" filter="url(#glow)"/>
+  <circle cx="354" cy="78" r="19" fill="#ef00de" stroke="#ffe4ff" stroke-width="3" filter="url(#glow)"/>
+  <rect x="68" y="141" width="376" height="248" rx="53" fill="none" stroke="url(#neon)" stroke-width="21" filter="url(#wideGlow)" opacity=".85"/>
+  <rect x="68" y="141" width="376" height="248" rx="53" fill="none" stroke="url(#neon)" stroke-width="19" filter="url(#glow)"/>
+  <rect x="91" y="163" width="330" height="205" rx="36" fill="url(#screen)" stroke="#12153e" stroke-width="5"/>
+  <path d="M106 180 H406 L106 349 Z" fill="#0055ff" opacity=".18"/>
+  <path d="M203 206 Q194 202 194 218 V312 Q194 327 208 320 L320 266 Q335 258 320 249 Z" fill="url(#play)" stroke="#e9ffff" stroke-width="4" stroke-linejoin="round" filter="url(#glow)"/>
+  <path d="M148 390 L120 428 Q117 434 126 434 H157 L187 390 M326 390 L356 431 Q359 434 367 434 H390 Q398 434 392 426 L366 390" fill="url(#feet)" stroke="#7cfaff" stroke-width="2" stroke-linejoin="round" filter="url(#glow)"/>
+  <path d="M88 438 H424" stroke="url(#neon)" stroke-width="8" opacity=".7" filter="url(#wideGlow)"/>
+  <path d="M92 438 H420" stroke="url(#neon)" stroke-width="2" opacity=".9" filter="url(#glow)"/>
 </svg>
