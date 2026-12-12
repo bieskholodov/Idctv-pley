@@ -1526,6 +1526,9 @@ class IdcTvPley(Gtk.Application):
         if getattr(self, "_channel_view_cache_key", None) == cache_key:
             # The TV list remains mounted in its own stack page while videos are
             # shown, so returning to TV requires no row rebuild or widget churn.
+            # Restore the TV candidates too: populate_video_library() replaces
+            # visible_channels with the video list while the TV page is hidden.
+            self.visible_channels = list(getattr(self, "_channel_view_visible_channels", self.channels))
             return
         while row := self.channel_list.get_row_at_index(0):
             self.channel_list.remove(row)
@@ -1662,6 +1665,7 @@ class IdcTvPley(Gtk.Application):
             toggle.connect("clicked", toggle_group)
 
         self._channel_view_cache_key = cache_key
+        self._channel_view_visible_channels = list(self.visible_channels)
         self._channel_view_rows = []
         index = 0
         while True:
@@ -2550,7 +2554,8 @@ class IdcTvPley(Gtk.Application):
         return GLib.SOURCE_REMOVE
 
     def play_selected(self, _button=None):
-        row = self.channel_list.get_selected_row()
+        active_list = self.video_list if self.view_mode == "videos" else self.channel_list
+        row = active_list.get_selected_row()
         channel = getattr(row, "channel", None) if row else self.current_channel
         if not channel:
             self.status.set_text("Сначала выберите канал в списке.")
