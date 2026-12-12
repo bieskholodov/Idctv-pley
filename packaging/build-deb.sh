@@ -19,6 +19,8 @@ chmod 0755 "$STAGE/usr/bin/idctv-pley"
 install -m 0644 "$ROOT/assets/com.bieskholodov.IdctvPley.desktop" "$STAGE/usr/share/applications/com.bieskholodov.IdctvPley.desktop"
 install -m 0644 "$ROOT/assets/com.bieskholodov.IdctvPley.svg" "$STAGE/usr/share/icons/hicolor/scalable/apps/com.bieskholodov.IdctvPley.svg"
 install -m 0644 "$ROOT/packaging/debian/control" "$STAGE/DEBIAN/control"
+# Keep the Debian control metadata in sync with the package filename/version.
+sed -i "s/^Version:.*/Version: $VERSION/" "$STAGE/DEBIAN/control"
 if [ -d "$ROOT/usr/share/locale" ]; then
   mkdir -p "$STAGE/usr/share/locale"
   cp -a "$ROOT/usr/share/locale/." "$STAGE/usr/share/locale/"
