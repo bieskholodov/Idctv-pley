@@ -5,20 +5,20 @@ Codename: stable
 Architectures: all
 Components: main
 Description: IDC TV Player APT repository
-Date: Sat, 12 Dec 2026 15:33:43 +0000
+Date: Sat, 12 Dec 2026 15:34:01 +0000
 MD5Sum:
- b9060c36ef4f5dbfae7571e3919b9eca              189 Release
- 556bb63dbdc7d063db5f708f3568ca9b              892 main/binary-all/Packages
- 8df402dadc19da460e4657155470dd4e              560 main/binary-all/Packages.gz
+ e769b9c09efd2760247830ef645a22aa              189 Release
+ 3043dc950539457fedcaf70b4b5ebd88              892 main/binary-all/Packages
+ 7eb7e39af9591ba564a9a1a374b36a61              563 main/binary-all/Packages.gz
 SHA1:
- cfa9dbcfe20be1d69acf4a1ce86f6cbccb83d81a              189 Release
- 3f5db98a93016da77a356cc9dc9deee5c3cb8475              892 main/binary-all/Packages
- d245d66637c95a48dcfded4274ce964a408756ee              560 main/binary-all/Packages.gz
+ b001ab649fbe0b4581fcdfec8449fad9aed67b8b              189 Release
+ eba308cec32c25f3babdb5487975bb6d7041bcbf              892 main/binary-all/Packages
+ ffb3f40d2eae3f28353139dfab75eb161a07637a              563 main/binary-all/Packages.gz
 SHA256:
- 44ecd70625f4cda9a0013336a437d489bec71c40b78394a01c08e5596330c3ea              189 Release
- 745916761ebfc2af53a9c8c46993e3a251c76307a1de002577c1448c83f6b615              892 main/binary-all/Packages
- a575256df2a563ab4570458b74e1e7f4912fb50f75fb050be20f1c911a394034              560 main/binary-all/Packages.gz
+ 10db9032ab135cbb31f95e372542d8a279423336c98ac5289353a765e8abe16c              189 Release
+ afda4d0cd8c61b9c3c4f0ceaf847fdddf055142f39acb2a35a16dc7b43672bdf              892 main/binary-all/Packages
+ d2bf9beefd29f19303ea49a03092ac964c13f5087841c2299b716c97d3310392              563 main/binary-all/Packages.gz
 SHA512:
- 6982e6e1c2d9c7fac58512d9af8e29fc808d81d30d5f527058de9c4ec1edcc0cef161d86bcb45e43446ebb2b0b00df8e9016c3f24bbe357d195510f74a664d3f              189 Release
- f669e6e2348a97129012e577265fbcf2d42aee28efaef0caaa3465e991164d3c081af0cdda95d77bdaab6fc60cb9e66b93d360ed5ebf2e00a5e7ac8ffc3762e4              892 main/binary-all/Packages
- a81eeb3b5a6ec38f5d182aecd0d9416cc82fb400edbfc60874fd17ed99aae298309e779b24ed0ade5ac313eba48c30e9f8d64b506af51e6067d1ab45ad15119c              560 main/binary-all/Packages.gz
+ c2fbc3d555fc0682a1d4f18baed1e3f0010d607b83d53b72375025a38a9cd9149335d4179adcaec424feb19e9e4231a268d75bd8b2b951b0fe2f6e2294e8ab18              189 Release
+ e316ab2fcacd035990b1bb99f1adc3751f8719973f13a44faa120e1432cc485b52c9c4b895c20d54747f1954b262e877a4339286ab7d60df5bfd447175169eaa              892 main/binary-all/Packages
+ d6cd89a0878daeb9456c0a39f9a91b5b3b979a96c47e4124d75da878e6ad7bd42f7e27c180308b0ceb69868a0d283840c333e249ac634cc274bd60e4c4445352              563 main/binary-all/Packages.gz
