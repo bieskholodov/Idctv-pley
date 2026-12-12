@@ -140,9 +140,8 @@ class EmbeddedMPVArea(Gtk.GLArea):
         self.add_controller(mouse_buttons)
 
     def _on_key_pressed(self, _controller, keyval, _keycode, _state):
-        # Keep the familiar player controls available while the video surface
-        # has keyboard focus. Live TV uses arrows for channel changes; files
-        # use arrows for seeking.
+        # Keep player controls available while the video surface has focus.
+        # Left/right always select the previous/next movie or channel.
         owner = getattr(self, "owner", None)
         if not owner or not self.get_visible():
             return False
@@ -163,10 +162,8 @@ class EmbeddedMPVArea(Gtk.GLArea):
         if keyval in (65362, 65364):  # Up / Down
             owner.change_volume(5 if keyval == 65362 else -5)
             return True
-        if keyval in (65361, 65363):  # Left / Right
-            if owner._is_seekable_current():
-                owner._seek_by_seconds(-10 if keyval == 65361 else 10)
-            elif owner.current_channel:
+        if keyval in (65361, 65363):  # Left / Right: previous/next item
+            if owner.current_channel:
                 owner.play_adjacent_channel(-1 if keyval == 65361 else 1)
             return True
         if keyval in (115, 83):  # s / S
@@ -2351,10 +2348,7 @@ class IdcTvPley(Gtk.Application):
             self.change_volume(5 if keyval == 65362 else -5)
             return True
         if keyval in (65361, 65363) and self.current_channel:
-            if self._is_seekable_current():
-                self._seek_by_seconds(-10 if keyval == 65361 else 10)
-            else:
-                self.play_adjacent_channel(-1 if keyval == 65361 else 1)
+            self.play_adjacent_channel(-1 if keyval == 65361 else 1)
             return True
         if keyval in (115, 83) and self.current_channel:
             self.stop_player()
@@ -2366,12 +2360,7 @@ class IdcTvPley(Gtk.Application):
             self._leave_fullscreen()
             return True
         if keyval in (65361, 65363) and self.current_channel:
-            # In fullscreen, left/right must seek within a movie when possible.
-            # Only live/non-seekable streams should change channels.
-            if self._is_seekable_current():
-                self._seek_by_seconds(-10 if keyval == 65361 else 10)
-            else:
-                self.play_adjacent_channel(-1 if keyval == 65361 else 1)
+            self.play_adjacent_channel(-1 if keyval == 65361 else 1)
             return True
         return False
 
