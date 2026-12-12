@@ -5,20 +5,20 @@ Codename: stable
 Architectures: all
 Components: main
 Description: IDC TV Player APT repository
-Date: Sat, 12 Dec 2026 17:23:03 +0000
+Date: Sat, 12 Dec 2026 17:39:07 +0000
 MD5Sum:
- cb87884ea7dc0d7e446c0eb85fde49ae              189 Release
- 56dec86cc5673eaf117632f01dd5b13a              919 main/binary-all/Packages
- 672f76c05dcf070a85004f5b0136b80b              566 main/binary-all/Packages.gz
+ f44ec572bb90d7c5fef26bf7801e9400              189 Release
+ 15b0cee3894a424aec81e375ffd3cb9e              919 main/binary-all/Packages
+ 9715dd9d8e7d2a20cc4c42bfa9234a86              569 main/binary-all/Packages.gz
 SHA1:
- 7966389a8f73e3980e1a935c6f874ed3e111a78f              189 Release
- 7aba9d7f7e4f1cc931cc5f3ea706ea2879467d15              919 main/binary-all/Packages
- 1221c10ce3e126ed1f1f0e88078abdf70db14f4a              566 main/binary-all/Packages.gz
+ 847125f7c15cc30908ddfead942a8dc9b67357d8              189 Release
+ 62d4f1690bb32a53f1c20db799228308e6876bbf              919 main/binary-all/Packages
+ 30d1c45cb3dd4e2db12765d9b26bfdc96273870f              569 main/binary-all/Packages.gz
 SHA256:
- 42fab72e69d49443dcfbf74ebfbadc7e612e3774642a2b229d6f0fa10097e5a7              189 Release
- 100cb2fe6a22441f2437c2ddde4a12fe904d6c59149edec548a682f1553258c9              919 main/binary-all/Packages
- 4be38ebca533622d35f7d072f483b79304519c73f73b31d5ed74075a64081af1              566 main/binary-all/Packages.gz
+ 3cf2992dffc6a70fca74cde5d4bc5522bca737a719bfbd39653d5bd49507bcf3              189 Release
+ a08137ec28e170e96176d3a5f88e26e4e6ea14a0390acb3ecb67800438ec10e2              919 main/binary-all/Packages
+ 6d71dad3b091941eb7e8eff6cc60a68bda32852b8ba6fe21ec8bd45cf3c02e35              569 main/binary-all/Packages.gz
 SHA512:
- ab4935397fecb3e6041bab987e0b48283685944600928884526b632a051b1d79811c1b51b1cb72109b64b4ec48132659eeadbfb5ea1049730016b5dc0b0970eb              189 Release
- 45dc2fc2af1d5ffa391afc8e347346767d2ca83da778face4b431f6f63096ba89a02ad92441e7dd420c99ea1d9bf585c9056ede63a1ea85650d688b09c018955              919 main/binary-all/Packages
- 9a1b0e265e6ca7117ed29b67a09b9f16e5ae50d76963f58c4f40085450524b1c21bd11ef8552945ac798e9441c9ddc9352dee6409c1fd00bd7a1884457aae484              566 main/binary-all/Packages.gz
+ 623952962af2e7150ed0db236384cc43954ebdb03bedb9bd01724218b82649769805ca78dac5c19918815426f18326d78ec52da9a579e2184c184ebfe6f13488              189 Release
+ af95373604c1b300dad3dd9ba5341cfe13f48febc81c2beccac76180f270f95c8334e7e689c25f15b0e75a15cf56c776e1a661e676a2d41e38fbb712724529d0              919 main/binary-all/Packages
+ 5b63eddadfef0522a8155344b99ba94a589c8a1e1b689541bd8fdc1f22f8a5d528e9ad87a081d6abbaf099b4fa3bb9a46c679ca2962e65743eebc2004623d2f4              569 main/binary-all/Packages.gz
