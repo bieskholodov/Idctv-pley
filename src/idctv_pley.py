@@ -544,17 +544,7 @@ class IdcTvPley(Gtk.Application):
         self.video_area.set_hexpand(True)
         self.video_area.set_vexpand(True)
         self.video_area.set_valign(Gtk.Align.FILL)
-        # Keep the embedded player in a stable 16:9 TV-like surface.
-        # CONTAIN prevents the picture from being stretched when the pane resizes.
-        self.video_area.set_size_request(240, 135)
         self.video_area.add_css_class("video-surface")
-        # Constrain the embedded player viewport to a real 16:9 frame.
-        # The video itself uses CONTAIN, so neither the widget nor the image stretches.
-        self.video_frame = Gtk.AspectFrame.new(0.5, 0.5, 16 / 9, False)
-        self.video_frame.set_hexpand(True)
-        self.video_frame.set_vexpand(False)
-        self.video_frame.set_size_request(240, 135)
-        self.video_frame.set_child(self.video_area)
         # Track movement directly over the video surface as well as the window:
         # GTK event propagation over GLArea-backed video can otherwise miss it.
         video_motion = Gtk.EventControllerMotion.new()
@@ -584,7 +574,7 @@ class IdcTvPley(Gtk.Application):
         self.video_placeholder.append(self.video_hint)
         self.video_placeholder.set_can_target(False)
         self.video_area.add_overlay(self.video_placeholder)
-        right.append(self.video_frame)
+        right.append(self.video_area)
 
         # Compact channel strip above the player: logo + channel/video name only.
         self.channel_info = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
