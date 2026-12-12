@@ -1888,7 +1888,9 @@ class IdcTvPley(Gtk.Application):
                         local_path = root.get_path() if root else None
                     except GLib.Error:
                         local_path = None
-                if local_path and os.path.isdir(local_path):
+                # Avoid os.path.isdir() in this GTK callback: GVfs may block
+                # while a remote server wakes up.
+                if local_path:
                     local_path = os.path.abspath(local_path)
                     if local_path not in self.video_folders:
                         self.video_folders.append(local_path)
@@ -2062,9 +2064,13 @@ class IdcTvPley(Gtk.Application):
 
         def worker():
             found = {}
+            unavailable = []
             try:
                 for folder in folders:
+                    # GVfs checks can block when a remote server is unavailable.
+                    # Keep filesystem access off GTK's main thread.
                     if not os.path.isdir(folder):
+                        unavailable.append(folder)
                         continue
                     for root, dirs, files in os.walk(folder, followlinks=False):
                         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
@@ -2094,19 +2100,19 @@ class IdcTvPley(Gtk.Application):
                             video.poster_path = metadata.get("poster", "")
                             video.fanart_path = metadata.get("fanart", "")
                             found[uri] = video
-                GLib.idle_add(self._finish_video_scan, found, None)
+                GLib.idle_add(self._finish_video_scan, found, None, unavailable)
             except Exception as exc:
-                GLib.idle_add(self._finish_video_scan, found, str(exc))
+                GLib.idle_add(self._finish_video_scan, found, str(exc), unavailable)
 
         threading.Thread(target=worker, daemon=True, name="idctv-video-library-scan").start()
 
-    def _finish_video_scan(self, found, error=None):
+    def _finish_video_scan(self, found, error=None, unavailable=None):
         self._video_scan_running = False
         if hasattr(self, "video_refresh_button"):
             self.video_refresh_button.set_sensitive(True)
-        # If a GVfs mount is not ready yet, keep the previous library visible
-        # and retry instead of presenting a misleading empty library.
-        unavailable = [folder for folder in self.video_folders if not os.path.isdir(folder)]
+        # Availability was checked by the worker; never stat SMB/GVfs paths
+        # from GTK's main thread, because a stalled server can freeze the window.
+        unavailable = unavailable or []
         if not found and unavailable and self._video_mount_retry_count < 12:
             self._video_mount_retry_count += 1
             if hasattr(self, "status"):
