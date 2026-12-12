@@ -4,10 +4,10 @@ Architecture: all
 Maintainer: IDC TV Player contributors
 Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-webkit-6.0, gir1.2-gstreamer-1.0, gstreamer1.0-tools, gstreamer1.0-plugins-base, gstreamer1.0-gtk4, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-libav, libepoxy0, python3-opengl, python3-numpy, ffmpeg, wireplumber
 Filename: pool/main/i/idctv-pley/idctv-pley_0.3.25_all.deb
-Size: 39154
-MD5sum: 1adf050ebeb85848ec829d5abaacd12e
-SHA1: 68231e98b2c35fb42c834f28c99360549196b871
-SHA256: e4801d41fa517c85b9ac4b9ed5a7cd0db39ef64f65d23e48ccb1f1a939e9fdd1
+Size: 39888
+MD5sum: ae9eba2e055e1ec9261d6e10a7e0cbb7
+SHA1: d8a8db574ca60bcd4e9bb3af0be8a988769d32cd
+SHA256: b7a04ed0ddd29e6121db973283f88edf66c099f89a1429916661deedae3fae61
 Section: video
 Priority: optional
 Description: IPTV player with audio and DLNA discovery
