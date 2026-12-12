@@ -330,6 +330,7 @@ class IdcTvPley(Gtk.Application):
         self._video_list_generation = 0
         self._video_rows_building = False
         self._video_preload_saved_visible = None
+        self._video_preload_visible_videos = []
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/idctv-pley-{os.getuid()}"
         os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
         self.volume_event_socket = os.path.join(runtime_dir, "idctv-pley-volume.sock")
@@ -1304,6 +1305,10 @@ class IdcTvPley(Gtk.Application):
                 # on the first switch to Videos.
                 if not self._video_rows_building:
                     self.populate_video_library()
+                else:
+                    # The hidden list is already being prepared; expose its
+                    # current video candidates without restarting row creation.
+                    self.visible_channels = list(self._video_preload_visible_videos)
                 self._start_thumbnail_scan()
             else:
                 self.refresh_video_library()
@@ -2116,7 +2121,9 @@ class IdcTvPley(Gtk.Application):
             or query in item.description.casefold()
         ]
         videos.sort(key=lambda item: (0, recent_order[item.url]) if item.url in recent_order else (1, item.name.casefold()))
-        self.visible_channels = videos
+        self._video_preload_visible_videos = videos
+        if self.view_mode == "videos":
+            self.visible_channels = videos
         self._video_rows = {}
         self._append_video_rows_batch(videos, 0, generation)
 
