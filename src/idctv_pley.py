@@ -2783,7 +2783,8 @@ class IdcTvPley(Gtk.Application):
                 audio = [t for t in tracks if t.get("type") == "audio"]
                 subtitles = [t for t in tracks if t.get("type") == "sub"]
                 audio_count, text_count = len(audio), len(subtitles)
-                if audio_count != self._audio_track_count or text_count != self._subtitle_track_count:
+                audio_tracks_changed = audio_count != self._audio_track_count
+                if audio_tracks_changed or text_count != self._subtitle_track_count:
                     self._audio_track_count, self._subtitle_track_count = audio_count, text_count
                     audio_labels = [f"Аудио: {t.get('lang') or t.get('title') or ('дорожка ' + str(i + 1))}" for i, t in enumerate(audio)] or ["Аудио: нет дорожек"]
                     subtitle_labels = ["Субтитры: выкл."] + [f"Субтитры: {t.get('lang') or t.get('title') or ('дорожка ' + str(i + 1))}" for i, t in enumerate(subtitles)]
@@ -2797,7 +2798,7 @@ class IdcTvPley(Gtk.Application):
                     ai = next((i for i, t in enumerate(audio) if t.get("id") == aid), 0)
                     # Prefer Russian audio when a new video's tracks are discovered.
                     russian_ai = next((i for i, t in enumerate(audio)
-                        if self._is_russian_audio_language(t.get("lang") or t.get("title"))), None)
+                        if self._is_russian_audio_language(t.get("lang") or t.get("title"))), None) if audio_tracks_changed else None
                     if russian_ai is not None:
                         ai = russian_ai
                         try:
@@ -2813,7 +2814,8 @@ class IdcTvPley(Gtk.Application):
             text_count = int(self.player_pipeline.get_property("n-text"))
         except Exception:
             return GLib.SOURCE_CONTINUE
-        if audio_count != self._audio_track_count or text_count != self._subtitle_track_count:
+        audio_tracks_changed = audio_count != self._audio_track_count
+        if audio_tracks_changed or text_count != self._subtitle_track_count:
             self._audio_track_count = audio_count
             self._subtitle_track_count = text_count
             audio_labels = []
@@ -2844,7 +2846,7 @@ class IdcTvPley(Gtk.Application):
             am.splice(0, am.get_n_items(), audio_labels)
             sm = self.subtitle_track_dropdown.get_model()
             sm.splice(0, sm.get_n_items(), subtitle_labels)
-            if russian_audio_index is not None:
+            if russian_audio_index is not None and audio_tracks_changed:
                 try:
                     self.player_pipeline.set_property("current-audio", russian_audio_index)
                 except (TypeError, ValueError, GLib.Error) as exc:
