@@ -328,6 +328,8 @@ class IdcTvPley(Gtk.Application):
         self._video_scan_running = False
         self._video_library_loaded = False
         self._video_list_generation = 0
+        self._video_rows_building = False
+        self._video_preload_saved_visible = None
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/idctv-pley-{os.getuid()}"
         os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
         self.volume_event_socket = os.path.join(runtime_dir, "idctv-pley-volume.sock")
@@ -1297,7 +1299,11 @@ class IdcTvPley(Gtk.Application):
             # A fresh recursive scan is performed only on first entry or when
             # the user explicitly presses Refresh / changes a video folder.
             if self._video_library_loaded:
-                self.populate_video_library()
+                # The list may already be getting built in the background since
+                # startup. Reuse that in-progress build instead of restarting it
+                # on the first switch to Videos.
+                if not self._video_rows_building:
+                    self.populate_video_library()
                 self._start_thumbnail_scan()
             else:
                 self.refresh_video_library()
@@ -2083,10 +2089,11 @@ class IdcTvPley(Gtk.Application):
         self._video_library_loaded = True
         if error:
             self.status.set_text(_("Ошибка сканирования видеотеки: ") + error)
-        elif self.view_mode == "videos":
-            self.populate_video_library()
         else:
             self.status.set_text(f"Видеотека обновлена: {len(self.library_videos)} файлов")
+        # Prepare the hidden video list during startup too, so the first click
+        # only reveals an already populated view instead of creating every row.
+        self.populate_video_library()
         self._start_thumbnail_scan()
         return GLib.SOURCE_REMOVE
 
@@ -2096,6 +2103,9 @@ class IdcTvPley(Gtk.Application):
         # them instantly when returning from the video library.
         self._video_list_generation += 1
         generation = self._video_list_generation
+        self._video_rows_building = True
+        if self.view_mode != "videos" and self._video_preload_saved_visible is None:
+            self._video_preload_saved_visible = list(self.visible_channels)
         while row := self.video_list.get_row_at_index(0):
             self.video_list.remove(row)
         query = self.search.get_text().strip().casefold()
@@ -2111,7 +2121,7 @@ class IdcTvPley(Gtk.Application):
         self._append_video_rows_batch(videos, 0, generation)
 
     def _append_video_rows_batch(self, videos, start, generation):
-        if generation != self._video_list_generation or self.view_mode != "videos":
+        if generation != self._video_list_generation:
             return GLib.SOURCE_REMOVE
         end = min(start + 30, len(videos))
         for video in videos[start:end]:
@@ -2168,12 +2178,18 @@ class IdcTvPley(Gtk.Application):
             GLib.timeout_add(1, self._append_video_rows_batch, videos, end, generation)
             return GLib.SOURCE_REMOVE
 
-        self.status.set_text(f"Видеотека: {len(videos)} из {len(self.library_videos)} видео · папок: {len(self.video_folders)}")
-        if not self.video_folders:
-            self.video_hint.set_text(_("Добавьте папку кнопкой «＋ Папка видео», чтобы создать локальную видеотеку."))
-        elif not self.library_videos:
-            self.video_hint.set_text(_("В выбранных папках видеофайлы не найдены. Проверьте папки и нажмите «Обновить видео»."))
-        self._save_state()
+        self._video_rows_building = False
+        if self.view_mode == "videos":
+            self.status.set_text(f"Видеотека: {len(videos)} из {len(self.library_videos)} видео · папок: {len(self.video_folders)}")
+            if not self.video_folders:
+                self.video_hint.set_text(_("Добавьте папку кнопкой «＋ Папка видео», чтобы создать локальную видеотеку."))
+            elif not self.library_videos:
+                self.video_hint.set_text(_("В выбранных папках видеофайлы не найдены. Проверьте папки и нажмите «Обновить видео»."))
+            self._save_state()
+        elif self._video_preload_saved_visible is not None:
+            # Background preparation must not replace the TV channel selection.
+            self.visible_channels = self._video_preload_saved_visible
+        self._video_preload_saved_visible = None
         return GLib.SOURCE_REMOVE
 
     def _start_thumbnail_scan(self):
