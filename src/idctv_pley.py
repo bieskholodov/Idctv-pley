@@ -2611,6 +2611,13 @@ class IdcTvPley(Gtk.Application):
             if not pipeline or not sink:
                 raise RuntimeError("Не найден GStreamer playbin или gtk4paintablesink. Установите gstreamer1.0-gtk4.")
             pipeline.set_property("video-sink", sink)
+            # Increase network buffering to reduce short stalls on variable IPTV streams.
+            # Values are in bytes and nanoseconds respectively.
+            try:
+                pipeline.set_property("buffer-size", 10 * 1024 * 1024)
+                pipeline.set_property("buffer-duration", 5 * Gst.SECOND)
+            except (TypeError, ValueError, GLib.Error) as buffer_error:
+                print(f"[IDCTV-GSTREAMER] Buffer tuning unavailable: {buffer_error}", flush=True)
             # Disable subtitles by default; they can be enabled in the track selector.
             text_flag = 1 << 2  # GstPlayFlags.TEXT
             pipeline_flags = int(pipeline.get_property("flags"))
