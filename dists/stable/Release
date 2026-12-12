@@ -5,20 +5,20 @@ Codename: stable
 Architectures: all
 Components: main
 Description: IDC TV Player APT repository
-Date: Sat, 12 Dec 2026 16:14:20 +0000
+Date: Sat, 12 Dec 2026 16:20:01 +0000
 MD5Sum:
- 72ecd153ebed0c35ba6b243011335682              189 Release
- 9579e3da2eb2ea4babf541cb441f4ac6              919 main/binary-all/Packages
- 90a561a265b6295684e89b8084c2effb              566 main/binary-all/Packages.gz
+ ca94b0ef68406e8e052a8ee5e8f0acff              189 Release
+ 1307dcb19cff0f8465eec1014224765e              919 main/binary-all/Packages
+ 5ca85dacaba3a1e51fb7df6f765daa51              566 main/binary-all/Packages.gz
 SHA1:
- d267a2856dc87986179261fab04be98e26ab0163              189 Release
- 1dae54e5ccaa33f3cebfe727494fcae095411922              919 main/binary-all/Packages
- b1eea59e5a66102afcf482fb5e166c960cf22367              566 main/binary-all/Packages.gz
+ 1b440f31fc9e402a0db2b3b2ea0a1b4e050068fd              189 Release
+ bb4b50239b296613e5b7ac19219a14e248e201db              919 main/binary-all/Packages
+ 8ceabeead91925f35cf7b369a0ab2cef758e7957              566 main/binary-all/Packages.gz
 SHA256:
- c49a04cf28fef531099159a556015ccf6bab7279db5905a79aad0863ccbfa630              189 Release
- b8e291e38f184cc624902ff967e0ee889166236e823e4e9ab2763abe9164b90f              919 main/binary-all/Packages
- 897e1abfed96504ce99e9abc599db336ed86a68e1906efefcd08882bb517a0a7              566 main/binary-all/Packages.gz
+ 3568e28e89ee3ecdf99aeb76262ab8d0564af2a66cef7070321620c0cf117981              189 Release
+ d42bb762111ee59544d230c9fc0eaccbacd5806512c513dbf53de25090b5d019              919 main/binary-all/Packages
+ 344b13387580d14380ca71483ba6d1ed6f4772f53ae4883ab1163895856fe456              566 main/binary-all/Packages.gz
 SHA512:
- d5e5ec3a038941b81a177e01bd4657585bc7049769c4610cad7d488af736d01ea9e6d845cce6a7c7de5774e2ad9d51058a53703ef1f89a5d9eea089b266836db              189 Release
- 78818d7f9f6d560dd01847ed768a167b84d0300ddf0ed7259b738742c75be22da57c74cf33486a04504683ec547ecf559097e8544628b5b9db729f50b34e2fe2              919 main/binary-all/Packages
- 3e50e8cfbbabded917b696ddd4facf0dd8cfbeeaf308588ed56217944c291d962e37e5159918cd0885905c3fb944de9d83104bd7989b1003a12d13f91aa2c467              566 main/binary-all/Packages.gz
+ 995cea389585b573f50e0b29eb35dc64ea30935b34c3033b4df59d5fc5d62772c1cc54fed9a58d3ecaa4941840805737042727bf5c66142cb42559715a685748              189 Release
+ 37c522804290f2fc9cae2fd8181c2ddf733c434f0ed6692224e854dcc16bd88fc694be7f8b3fb9baa8cf1941d12b7ad392bc60eaa771040caf7257341fec443d              919 main/binary-all/Packages
+ 1a1dab5a357a13030e9ca8ae79aaab949fc10ca41a2f3c1ee5ba5a71c3537dbeb177bc163ad9314c8af795ae81b1de54b6a5eed86592e25a84ee2a53ed0856a0              566 main/binary-all/Packages.gz
