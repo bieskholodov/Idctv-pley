@@ -227,6 +227,9 @@ class EmbeddedMPVArea(Gtk.GLArea):
             self._proc_callback = callback_type(resolve_gl_proc)
             self.mpv = mpv.MPV(
                 vo="libmpv", hwdec="auto-safe", keep_open="yes",
+                # Fill the resized player area instead of leaving black side bars.
+                # MPV crops a little from the edges when the window aspect differs.
+                panscan=1.0,
                 cache="yes", **{"cache-secs": 30, "demuxer-readahead-secs": 30,
                                 "demuxer-max-bytes": "128MiB", "sub-auto": "no",
                                 "sid": "no", "input-default-bindings": "no",
