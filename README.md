@@ -6,7 +6,7 @@
 
 - M3U/M3U8 playlists and grouped channels.
 - Local video library with background scanning, search, posters and cached thumbnails.
-- Embedded MPV video playback and playback position resume.
+- Embedded GStreamer video playback and playback position resume.
 - Search, favorites, channel logos, previous/next channel and keyboard navigation.
 - Fullscreen playback and mouse Back/Forward navigation.
 - DLNA discovery and supported playback/volume controls.
