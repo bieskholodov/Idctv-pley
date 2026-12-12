@@ -307,7 +307,7 @@ class IdcTvPley(Gtk.Application):
         self.group_order = []
         self._channel_rows = {}
         # Limit background image work: one thread per channel caused CPU and I/O spikes.
-        self._logo_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="idctv-logo")
+        self._logo_executor = ThreadPoolExecutor(max_workers=6, thread_name_prefix="idctv-logo")
         self._current_logo_jobs = set()
         self.current_channel = None
         self.player_pipeline = None
@@ -2225,7 +2225,7 @@ class IdcTvPley(Gtk.Application):
                 videos.sort(key=lambda item: 0 if item.url in visible_urls else 1)
                 # Parallel extraction prevents a slow SMB file from blocking every
                 # following cover. The UI remains responsive while thumbnails load.
-                with ThreadPoolExecutor(max_workers=3, thread_name_prefix="idctv-thumb") as pool:
+                with ThreadPoolExecutor(max_workers=5, thread_name_prefix="idctv-thumb") as pool:
                     futures = [pool.submit(make_thumbnail, video, cache_dir) for video in videos]
                     for future in as_completed(futures):
                         try:
