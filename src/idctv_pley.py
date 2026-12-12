@@ -385,6 +385,9 @@ class IdcTvPley(Gtk.Application):
         self.saved_renderer_udn = ""
         self.saved_renderer_name = ""
         self._load_state()
+        # Restore the last successful video-library index immediately. This avoids
+        # recursively walking an SMB share on every application launch.
+        self._load_video_library_cache()
         self.window = None
 
     def do_activate(self):
@@ -2121,6 +2124,7 @@ class IdcTvPley(Gtk.Application):
             return GLib.SOURCE_REMOVE
         if found or not unavailable or not self.library_videos:
             self.library_videos = sorted(found.values(), key=lambda item: item.name.casefold())
+            self._save_video_library_cache()
         self._video_library_loaded = True
         if error:
             self.status.set_text(_("Ошибка сканирования видеотеки: ") + error)
@@ -2266,6 +2270,8 @@ class IdcTvPley(Gtk.Application):
                         return None
                     temp.replace(poster)
                 video.poster_path = str(poster)
+                # Persist generated poster paths so subsequent launches can reuse
+                # the thumbnail without probing the source video again.
                 return (video.url, str(poster))
             except (OSError, ValueError, subprocess.TimeoutExpired):
                 return None
@@ -2317,6 +2323,8 @@ class IdcTvPley(Gtk.Application):
             self._logo_executor.submit(self._decode_video_poster, path, image)
         if self.current_channel and self.current_channel.url == uri:
             self._logo_executor.submit(self._decode_video_poster, path, self.channel_info_logo)
+        # Save poster-cache updates occasionally via the same atomic cache writer.
+        self._save_video_library_cache()
         return GLib.SOURCE_REMOVE
 
     def _remember_video(self, channel):
@@ -3066,6 +3074,68 @@ class IdcTvPley(Gtk.Application):
         self._save_state()
         if self.view_mode == "favorites":
             self.populate_channels()
+
+    def _video_library_cache_path(self):
+        return self.state_path.parent / "video-library-cache.json"
+
+    def _load_video_library_cache(self):
+        """Restore the previous index without touching local/SMB files."""
+        try:
+            cache = json.loads(self._video_library_cache_path().read_text(encoding="utf-8"))
+            cached_folders = cache.get("folders", [])
+            if cached_folders != self.video_folders:
+                return
+            restored = []
+            for item in cache.get("videos", []):
+                if not isinstance(item, dict) or not item.get("url"):
+                    continue
+                video = Channel(
+                    name=str(item.get("name") or Path(urlparse(item["url"]).path).stem),
+                    url=str(item["url"]),
+                    group=str(item.get("group") or ""),
+                    description=str(item.get("description") or ""),
+                )
+                video.genre = str(item.get("genre") or "")
+                video.length_minutes = item.get("length", "")
+                video.poster_path = str(item.get("poster") or "")
+                video.fanart_path = str(item.get("fanart") or "")
+                restored.append(video)
+            if restored:
+                self.library_videos = sorted(restored, key=lambda item: item.name.casefold())
+                self._video_library_loaded = True
+                self._thumbnail_processed_urls.update(
+                    item.url for item in self.library_videos
+                    if getattr(item, "poster_path", "") or item.url
+                )
+        except (OSError, ValueError, TypeError, KeyError):
+            # A missing/old cache simply falls back to a normal first scan.
+            pass
+
+    def _save_video_library_cache(self):
+        """Persist the successful index; explicit Refresh updates this cache."""
+        try:
+            path = self._video_library_cache_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            payload = {
+                "folders": self.video_folders,
+                "videos": [{
+                    "name": item.name,
+                    "url": item.url,
+                    "group": item.group,
+                    "description": item.description,
+                    "genre": getattr(item, "genre", ""),
+                    "length": getattr(item, "length_minutes", ""),
+                    "poster": getattr(item, "poster_path", ""),
+                    "fanart": getattr(item, "fanart_path", ""),
+                } for item in self.library_videos],
+            }
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(path)
+            os.chmod(path, 0o600)
+        except OSError:
+            # Cache failures must never prevent playback or library refresh.
+            pass
 
     def _load_state(self):
         try:
