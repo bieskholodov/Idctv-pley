@@ -322,6 +322,7 @@ class IdcTvPley(Gtk.Application):
         self._video_rows = {}
         self._thumbnail_scan_running = False
         self._video_scan_running = False
+        self._video_library_loaded = False
         self._video_list_generation = 0
         runtime_dir = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/idctv-pley-{os.getuid()}"
         os.makedirs(runtime_dir, mode=0o700, exist_ok=True)
@@ -1275,7 +1276,14 @@ class IdcTvPley(Gtk.Application):
         if is_videos:
             self.split.set_position(290)
             self.video_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
-            self.refresh_video_library()
+            # Switching back from TV should reuse the already scanned library.
+            # A fresh recursive scan is performed only on first entry or when
+            # the user explicitly presses Refresh / changes a video folder.
+            if self._video_library_loaded:
+                self.populate_video_library()
+                self._start_thumbnail_scan()
+            else:
+                self.refresh_video_library()
         else:
             self.split.set_position(340)
             self.populate_channels()
@@ -2020,6 +2028,7 @@ class IdcTvPley(Gtk.Application):
             return GLib.SOURCE_REMOVE
         if found or not unavailable or not self.library_videos:
             self.library_videos = sorted(found.values(), key=lambda item: item.name.casefold())
+        self._video_library_loaded = True
         if error:
             self.status.set_text(_("Ошибка сканирования видеотеки: ") + error)
         elif self.view_mode == "videos":
