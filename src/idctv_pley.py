@@ -3105,7 +3105,8 @@ class IdcTvPley(Gtk.Application):
                 self._video_library_loaded = True
                 self._thumbnail_processed_urls.update(
                     item.url for item in self.library_videos
-                    if getattr(item, "poster_path", "") or item.url
+                    if getattr(item, "poster_path", "")
+                    and os.path.isfile(item.poster_path)
                 )
         except (OSError, ValueError, TypeError, KeyError):
             # A missing/old cache simply falls back to a normal first scan.
