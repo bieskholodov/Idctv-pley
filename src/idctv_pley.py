@@ -548,6 +548,13 @@ class IdcTvPley(Gtk.Application):
         # CONTAIN prevents the picture from being stretched when the pane resizes.
         self.video_area.set_size_request(240, 135)
         self.video_area.add_css_class("video-surface")
+        # Constrain the embedded player viewport to a real 16:9 frame.
+        # The video itself uses CONTAIN, so neither the widget nor the image stretches.
+        self.video_frame = Gtk.AspectFrame.new(0.5, 0.5, 16 / 9, False)
+        self.video_frame.set_hexpand(True)
+        self.video_frame.set_vexpand(False)
+        self.video_frame.set_size_request(240, 135)
+        self.video_frame.set_child(self.video_area)
         # Track movement directly over the video surface as well as the window:
         # GTK event propagation over GLArea-backed video can otherwise miss it.
         video_motion = Gtk.EventControllerMotion.new()
@@ -577,7 +584,7 @@ class IdcTvPley(Gtk.Application):
         self.video_placeholder.append(self.video_hint)
         self.video_placeholder.set_can_target(False)
         self.video_area.add_overlay(self.video_placeholder)
-        right.append(self.video_area)
+        right.append(self.video_frame)
 
         # Compact channel strip above the player: logo + channel/video name only.
         self.channel_info = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -759,13 +766,13 @@ class IdcTvPley(Gtk.Application):
 
         self.refresh_audio()
         self.window.present()
-        GLib.idle_add(self._restore_saved_playlist)
-        # Start mounting/scanning the video library without requiring the user
-        # to open the network share in the file manager first.
-        GLib.idle_add(self.refresh_video_library)
-        # Discover DLNA renderers automatically after the main window is shown.
-        # This restores the saved TV selection without requiring the Sound/DLNA panel to be opened.
-        GLib.idle_add(self.scan_dlna, None)
+        # Spread startup work out so playlist parsing, network-share discovery,
+        # thumbnail generation and DLNA probing do not all compete at once.
+        GLib.timeout_add(300, self._restore_saved_playlist)
+        # Give GTK time to finish the first frame before touching SMB/GVfs.
+        GLib.timeout_add(2200, self.refresh_video_library)
+        # DLNA discovery is deliberately last; it performs network I/O too.
+        GLib.timeout_add_seconds(8, self.scan_dlna, None)
 
     def open_radar_window(self, _button=None):
         """Open Radarr in its own tab, with editable connection settings."""
@@ -2104,7 +2111,9 @@ class IdcTvPley(Gtk.Application):
         # Prepare the hidden video list during startup too, so the first click
         # only reveals an already populated view instead of creating every row.
         self.populate_video_library()
-        self._start_thumbnail_scan()
+        # Poster extraction can be CPU- and disk-heavy, especially over SMB.
+        # Defer it until the library scan and initial UI layout have settled.
+        GLib.timeout_add_seconds(4, self._start_thumbnail_scan)
         return GLib.SOURCE_REMOVE
 
     def populate_video_library(self):
@@ -2260,7 +2269,9 @@ class IdcTvPley(Gtk.Application):
                 videos.sort(key=lambda item: 0 if item.url in visible_urls else 1)
                 # Parallel extraction prevents a slow SMB file from blocking every
                 # following cover. The UI remains responsive while thumbnails load.
-                with ThreadPoolExecutor(max_workers=5, thread_name_prefix="idctv-thumb") as pool:
+                # Keep a small queue of ffmpeg processes so startup does not
+                # saturate CPU/disk bandwidth or make network shares unresponsive.
+                with ThreadPoolExecutor(max_workers=2, thread_name_prefix="idctv-thumb") as pool:
                     futures = [pool.submit(make_thumbnail, video, cache_dir) for video in videos]
                     for future in as_completed(futures):
                         try:
