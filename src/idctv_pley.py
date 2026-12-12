@@ -2366,7 +2366,12 @@ class IdcTvPley(Gtk.Application):
             self._leave_fullscreen()
             return True
         if keyval in (65361, 65363) and self.current_channel:
-            self.play_adjacent_channel(-1 if keyval == 65361 else 1)
+            # In fullscreen, left/right must seek within a movie when possible.
+            # Only live/non-seekable streams should change channels.
+            if self._is_seekable_current():
+                self._seek_by_seconds(-10 if keyval == 65361 else 10)
+            else:
+                self.play_adjacent_channel(-1 if keyval == 65361 else 1)
             return True
         return False
 
