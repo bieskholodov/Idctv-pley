@@ -5,20 +5,20 @@ Codename: stable
 Architectures: all
 Components: main
 Description: IDC TV Player APT repository
-Date: Sat, 12 Dec 2026 15:22:14 +0000
+Date: Sat, 12 Dec 2026 15:26:15 +0000
 MD5Sum:
- 4e7c694b652b0b5e06cd1f7bf8870ab6              189 Release
- eab3193f5c520078e2380bff49e3a0b8              913 main/binary-all/Packages
- 03b683e678ef4601854daa85cc9cb317              569 main/binary-all/Packages.gz
+ 52548cafca0cf1367697a28478752f6a              189 Release
+ 0c818232224eac14e8a8382466c6be16              913 main/binary-all/Packages
+ 002e761b6ba5b8ecbe79e8ca9e607366              571 main/binary-all/Packages.gz
 SHA1:
- 57b8ff36f18d5ac89ddb56f1910470577bfadfcf              189 Release
- 38588c0d0b1b9b803a40e44b245d659113b4759f              913 main/binary-all/Packages
- 9858ca49f18a935b9dce7b120874a0b11004fcc6              569 main/binary-all/Packages.gz
+ cabf9f51f0dd66bdf13c7d2b8b60ffacd6cafb0d              189 Release
+ 186e16ae61ae3bff9e0cd9ef48a0ce6e3897fc89              913 main/binary-all/Packages
+ bb7acb3d7828be8ce5936d3c952c06e4fb0d99ab              571 main/binary-all/Packages.gz
 SHA256:
- 2d44bdd7216fabfe323531c0fdaeae981b7b102f41993fed2e3ad70e3011ddbb              189 Release
- ac713a8db576950e563b68e54d5891a18f4d900bccb7b25942fcf48efc73e776              913 main/binary-all/Packages
- 9641435e62095e805b5a5fd60ba2f968c3ec8c2b580afa5f79f018a1eddce9a1              569 main/binary-all/Packages.gz
+ 8a720514de290970847708d2ac2ec1c8f333ba557e825c6d17859fcf7386f65a              189 Release
+ 450f3a5638a5c491e806629d3fe731a1a019c0561e7306736ecb5c8ee82c3f76              913 main/binary-all/Packages
+ b5f2063689fca232035ebe36f692849d761809afb11ac2b17dd78e3f7061344a              571 main/binary-all/Packages.gz
 SHA512:
- b5b28b5c91404665fbe640805b4c87fa62908e1daeb2cc07499ff5181e76b8131d8cf1687e30a8c30d70dbe4642a5904aa759b144ece304bd27d656ab2c6a6cf              189 Release
- 8d23eb8cb88c9f74c7301df748e7926b81fb32a505e994f24dcbb5145e4df91f254c3082712e75e5bbff16c816b69e98222c17501776ed0895cbc33fd3672cec              913 main/binary-all/Packages
- 680bfbaf8c1ab990b867b794bfd15f250cb0846b4a91f3c3d4fbaf98efb3c407fc70dd7520f684c9a09ac7d96807b91e86bf3915551f6f3a5d5b4358eb8bf0a5              569 main/binary-all/Packages.gz
+ 9c9932c1a66f948565fda191b1f32077b342b3716554b5df71d6f08ddc2339fc5ba566e8fa50b101100f50a922d1ec9e920382cb52bba5f247f305beb20da5e7              189 Release
+ 3c0dcc05f05eee247459a1a86a4d62c39829c82d13a8274fe389a1533e04d111786f82d45d5530dfdf571d449e950b163a9900d52dda88f68aa8d8af6c4a9363              913 main/binary-all/Packages
+ 93f48115d71f13f353b99ffb5db07d309993e0097eca6c26bb0309d56e5856dfa0c27ae6aa4fd195149e6a9854dcab10177051939f13b7ebfaa3c6301de8e1e0              571 main/binary-all/Packages.gz
