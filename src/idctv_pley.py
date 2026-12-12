@@ -2119,45 +2119,55 @@ class IdcTvPley(Gtk.Application):
             return
         self._thumbnail_scan_running = True
 
+        def make_thumbnail(video, cache_dir):
+            if not video.url.startswith("file://"):
+                return None
+            try:
+                path = Path(urllib.request.url2pathname(urlparse(video.url).path))
+                if not path.is_file():
+                    return None
+                existing_poster = getattr(video, "poster_path", "")
+                if existing_poster and os.path.isfile(existing_poster):
+                    return (video.url, existing_poster)
+                key = hashlib.sha256(f"{video.url}:{path.stat().st_mtime_ns}".encode("utf-8")).hexdigest()
+                poster = cache_dir / f"{key}.jpg"
+                if not poster.is_file():
+                    temp = cache_dir / f"{key}.tmp.jpg"
+                    result = subprocess.run(
+                        ["nice", "-n", "10", "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                         "-threads", "1", "-ss", "00:00:03", "-i", str(path), "-frames:v", "1",
+                         "-vf", "scale=180:110:force_original_aspect_ratio=decrease",
+                         "-y", str(temp)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        timeout=8, check=False,
+                    )
+                    if result.returncode != 0 or not temp.is_file() or temp.stat().st_size == 0:
+                        temp.unlink(missing_ok=True)
+                        return None
+                    temp.replace(poster)
+                video.poster_path = str(poster)
+                return (video.url, str(poster))
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                return None
+
         def worker():
             try:
                 cache_dir = Path.home() / ".cache" / "idctv-pley" / "posters"
                 cache_dir.mkdir(parents=True, exist_ok=True)
-                for video in list(self.library_videos):
-                    if not video.url.startswith("file://"):
-                        continue
-                    try:
-                        path = Path(urllib.request.url2pathname(urlparse(video.url).path))
-                        if not path.is_file():
-                            continue
-                        existing_poster = getattr(video, "poster_path", "")
-                        if existing_poster and os.path.isfile(existing_poster):
-                            GLib.idle_add(self._update_video_thumbnail, video.url, existing_poster)
-                            continue
-                        key = hashlib.sha256(f"{video.url}:{path.stat().st_mtime_ns}".encode("utf-8")).hexdigest()
-                        poster = cache_dir / f"{key}.jpg"
-                        if not poster.is_file():
-                            temp = cache_dir / f"{key}.tmp.jpg"
-                            result = subprocess.run(
-                                ["nice", "-n", "10", "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-                                 "-threads", "1", "-ss", "00:00:03", "-i", str(path), "-frames:v", "1",
-                                 "-vf", "scale=180:110:force_original_aspect_ratio=decrease",
-                                 "-y", str(temp)],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                timeout=20, check=False,
-                            )
-                            if result.returncode != 0 or not temp.is_file() or temp.stat().st_size == 0:
-                                temp.unlink(missing_ok=True)
-                                continue
-                            temp.replace(poster)
-                        video.poster_path = str(poster)
-                        GLib.idle_add(self._update_video_thumbnail, video.url, str(poster))
-                    except (OSError, ValueError, subprocess.TimeoutExpired):
-                        continue
+                videos = list(self.library_videos)
+                # Prioritize the currently displayed list so its covers appear first.
+                visible_urls = {item.url for item in self.visible_channels} if self.view_mode == "videos" else set()
+                videos.sort(key=lambda item: 0 if item.url in visible_urls else 1)
+                # Parallel extraction prevents a slow SMB file from blocking every
+                # following cover. The UI remains responsive while thumbnails load.
+                with ThreadPoolExecutor(max_workers=3, thread_name_prefix="idctv-thumb") as pool:
+                    for result in pool.map(lambda video: make_thumbnail(video, cache_dir), videos):
+                        if result:
+                            GLib.idle_add(self._update_video_thumbnail, result[0], result[1])
             finally:
                 self._thumbnail_scan_running = False
 
-        threading.Thread(target=worker, daemon=True).start()
+        threading.Thread(target=worker, daemon=True, name="idctv-thumbnail-scan").start()
 
     def _update_video_thumbnail(self, uri, path):
         image = self._video_rows.get(uri)
