@@ -322,6 +322,9 @@ class IdcTvPley(Gtk.Application):
         self._video_rows = {}
         self._video_row_widgets = {}
         self._thumbnail_scan_running = False
+        # Remember thumbnail attempts for the current library so switching views
+        # does not repeatedly stat every file on a slow SMB/GVfs share.
+        self._thumbnail_processed_urls = set()
         self._video_scan_running = False
         self._video_library_loaded = False
         self._video_list_generation = 0
@@ -1946,6 +1949,9 @@ class IdcTvPley(Gtk.Application):
         """Mount supported GVfs network folders with native authentication, then scan."""
         if self._video_scan_running:
             return
+        # Explicit refresh may include newly added/changed files: allow their
+        # thumbnails to be checked again. Ordinary view switches never reset it.
+        self._thumbnail_processed_urls.clear()
         self._video_scan_running = True
         if hasattr(self, "status"):
             self.status.set_text(_("Подключение сетевых папок…"))
@@ -2198,7 +2204,14 @@ class IdcTvPley(Gtk.Application):
             try:
                 cache_dir = Path.home() / ".cache" / "idctv-pley" / "posters"
                 cache_dir.mkdir(parents=True, exist_ok=True)
-                videos = list(self.library_videos)
+                # Skip files already handled during this library session. Without
+                # this guard, every TV/video switch schedules a worker for every file
+                # and performs repeated filesystem checks on network shares.
+                videos = [item for item in self.library_videos
+                          if item.url not in self._thumbnail_processed_urls]
+                self._thumbnail_processed_urls.update(item.url for item in videos)
+                if not videos:
+                    return
                 # Prioritize the currently displayed list so its covers appear first.
                 visible_urls = {item.url for item in self.visible_channels} if self.view_mode == "videos" else set()
                 videos.sort(key=lambda item: 0 if item.url in visible_urls else 1)
