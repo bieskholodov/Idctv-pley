@@ -1,2 +1,0 @@
-#!/bin/sh
-exec /usr/bin/python3 /usr/lib/idctv-pley/idctv_pley.py "$@"
