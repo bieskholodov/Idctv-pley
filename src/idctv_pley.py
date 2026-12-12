@@ -48,6 +48,24 @@ except (ImportError, ValueError):
 
 Gst.init(None)
 
+def _prefer_stable_software_decoders():
+    """Prefer FFmpeg software decoders over flaky hardware decoders on IPTV streams.
+
+    This is a conservative default: software decoding avoids driver-specific
+    corruption on some systems. Hardware acceleration can be reintroduced as
+    an explicit option after it is tested on the target machine.
+    """
+    try:
+        registry = Gst.Registry.get()
+        for feature in registry.get_feature_list(Gst.ElementFactory):
+            name = feature.get_name()
+            if name.startswith("avdec_"):
+                feature.set_rank(int(Gst.Rank.PRIMARY) + 100)
+    except Exception as exc:
+        print(f"[IDCTV-GSTREAMER] Could not adjust decoder priority: {exc}", flush=True)
+
+_prefer_stable_software_decoders()
+
 APP_ID = "com.bieskholodov.IdctvPley"
 gettext.bindtextdomain("idctv-pley", "/usr/share/locale")
 gettext.textdomain("idctv-pley")
