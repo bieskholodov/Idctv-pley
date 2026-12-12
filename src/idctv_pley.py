@@ -322,6 +322,7 @@ class IdcTvPley(Gtk.Application):
         self._video_rows = {}
         self._video_row_widgets = {}
         self._thumbnail_scan_running = False
+        self._audio_refresh_running = False
         # Remember thumbnail attempts for the current library so switching views
         # does not repeatedly stat every file on a slow SMB/GVfs share.
         self._thumbnail_processed_urls = set()
@@ -754,15 +755,15 @@ class IdcTvPley(Gtk.Application):
         self.sound_window.set_child(self.sound_scroll)
         self.sound_window.connect("close-request", self._hide_sound_window)
 
-        self.refresh_audio()
         self.window.present()
-        # Spread startup work out so playlist parsing, network-share discovery,
-        # thumbnail generation and DLNA probing do not all compete at once.
-        GLib.timeout_add(300, self._restore_saved_playlist)
-        # Give GTK time to finish the first frame before touching SMB/GVfs.
-        GLib.timeout_add(2200, self.refresh_video_library)
-        # DLNA discovery is deliberately last; it performs network I/O too.
-        GLib.timeout_add_seconds(8, self.scan_dlna, None)
+        # Let GTK paint the first frame before starting any device or library work.
+        GLib.timeout_add(100, self.refresh_audio)
+        # Restore the cached playlist after the first frame; network refresh runs separately.
+        GLib.timeout_add(500, self._restore_saved_playlist)
+        # Network-share traversal can compete with GTK and playlist/logo work; start later.
+        GLib.timeout_add_seconds(5, self.refresh_video_library)
+        # DLNA discovery is last because it performs additional network I/O.
+        GLib.timeout_add_seconds(12, self.scan_dlna, None)
 
     def open_radar_window(self, _button=None):
         """Open Radarr in its own tab, with editable connection settings."""
@@ -3107,8 +3108,24 @@ class IdcTvPley(Gtk.Application):
             self.populate_channels()
 
     def refresh_audio(self):
-        output, code = run_command(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
-        self.volume_label.set_text("Выход по умолчанию: " + output if code == 0 and output else "PipeWire/wpctl не найден.")
+        # wpctl can stall briefly while PipeWire starts; never block the GTK thread.
+        if getattr(self, "_audio_refresh_running", False):
+            return GLib.SOURCE_REMOVE
+        self._audio_refresh_running = True
+
+        def worker():
+            output, code = run_command(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=2)
+            message = "Выход по умолчанию: " + output if code == 0 and output else "PipeWire/wpctl не найден."
+            GLib.idle_add(self._finish_audio_refresh, message)
+
+        threading.Thread(target=worker, daemon=True, name="idctv-audio-refresh").start()
+        return GLib.SOURCE_REMOVE
+
+    def _finish_audio_refresh(self, message):
+        self._audio_refresh_running = False
+        if hasattr(self, "volume_label"):
+            self.volume_label.set_text(message)
+        return GLib.SOURCE_REMOVE
 
     def _toggle_volume_sync(self, button):
         self.sync_volume = button.get_active()
