@@ -5,20 +5,20 @@ Codename: stable
 Architectures: all
 Components: main
 Description: IDC TV Player APT repository
-Date: Sat, 12 Dec 2026 17:22:44 +0000
+Date: Sat, 12 Dec 2026 17:23:03 +0000
 MD5Sum:
- 7ec40bb6780385a7e06d9a85f746e701              189 Release
- b0422593c7c3d8d2afceb53c322a2f40              919 main/binary-all/Packages
- cdeaaefe2fba3de214d2cb4ae02070fb              566 main/binary-all/Packages.gz
+ cb87884ea7dc0d7e446c0eb85fde49ae              189 Release
+ 56dec86cc5673eaf117632f01dd5b13a              919 main/binary-all/Packages
+ 672f76c05dcf070a85004f5b0136b80b              566 main/binary-all/Packages.gz
 SHA1:
- 623cc36dd9729d0f615ef5aa4daa71571cb6b221              189 Release
- d0f721ddc7350590f532c2864c9f97f8c549a4f5              919 main/binary-all/Packages
- 2c3f4bb108cb119706f07ff18db8f240b664e47c              566 main/binary-all/Packages.gz
+ 7966389a8f73e3980e1a935c6f874ed3e111a78f              189 Release
+ 7aba9d7f7e4f1cc931cc5f3ea706ea2879467d15              919 main/binary-all/Packages
+ 1221c10ce3e126ed1f1f0e88078abdf70db14f4a              566 main/binary-all/Packages.gz
 SHA256:
- 67f0b89072c7ea107dbc1da37ef195ec522235102120120f754ef5d410b5aa8e              189 Release
- da94ef22ba99446f5e0cb3aa97d6d8bd5e5b72dd54217f312228e70e7bb2a260              919 main/binary-all/Packages
- b8f4ebcd9b44ddfbe5dad6acaffea8e327c3895604a3d111eab04b3de91c7d3b              566 main/binary-all/Packages.gz
+ 42fab72e69d49443dcfbf74ebfbadc7e612e3774642a2b229d6f0fa10097e5a7              189 Release
+ 100cb2fe6a22441f2437c2ddde4a12fe904d6c59149edec548a682f1553258c9              919 main/binary-all/Packages
+ 4be38ebca533622d35f7d072f483b79304519c73f73b31d5ed74075a64081af1              566 main/binary-all/Packages.gz
 SHA512:
- 6fe4dc7290b796665e26cd0c8a98e65e46c3507471d3199e429ac892e91d45a7bd6970eea657ac6a591706d23e3011504c4bb63b4273d2ba5ad3dcdc791316d8              189 Release
- 57c2784da47256c7d87eec1c73c1a45993da7179a65694645c94f6b28a76c42a3ab047ed40421492d1b893ee14f795713245ad366deaa4f19bf15f1dd5bd531a              919 main/binary-all/Packages
- e1ce9cf32e69b041b10bbc9b316e0795f14760f3ff0aa57475abf7a5cda6ebccdeb5868fc89e5d3e49e1f23627c6f9b4d6e5aac1bed2c107422d5fc4120c1975              566 main/binary-all/Packages.gz
+ ab4935397fecb3e6041bab987e0b48283685944600928884526b632a051b1d79811c1b51b1cb72109b64b4ec48132659eeadbfb5ea1049730016b5dc0b0970eb              189 Release
+ 45dc2fc2af1d5ffa391afc8e347346767d2ca83da778face4b431f6f63096ba89a02ad92441e7dd420c99ea1d9bf585c9056ede63a1ea85650d688b09c018955              919 main/binary-all/Packages
+ 9a1b0e265e6ca7117ed29b67a09b9f16e5ae50d76963f58c4f40085450524b1c21bd11ef8552945ac798e9441c9ddc9352dee6409c1fd00bd7a1884457aae484              566 main/binary-all/Packages.gz
