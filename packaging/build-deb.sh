@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${VERSION:-0.3.12}"
+VERSION="${VERSION:-0.3.13}"
 STAGE="$ROOT/build/package"
 OUT="$ROOT/dist"
 rm -rf "$STAGE"
