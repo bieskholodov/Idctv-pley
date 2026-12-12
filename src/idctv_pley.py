@@ -2377,10 +2377,20 @@ class IdcTvPley(Gtk.Application):
         elif button == 9:
             self.play_adjacent_channel(1)
 
-    def _fullscreen_mouse_motion(self, _controller, _x, _y):
-        """Reveal the seek bar on mouse movement and hide it after inactivity."""
+    def _fullscreen_mouse_motion(self, _controller, x, y):
+        """Reveal controls on actual pointer movement, then hide after 3s idle."""
         if not self.is_fullscreen or not hasattr(self, "seek_row"):
             return
+
+        # GTK can deliver repeated motion notifications at the same position
+        # while the video surface is being redrawn. Do not restart the timer
+        # for those notifications: only genuine pointer movement counts.
+        point = (round(x), round(y))
+        previous = getattr(self, "_fullscreen_last_pointer", None)
+        if previous == point:
+            return
+        self._fullscreen_last_pointer = point
+
         if not self._fullscreen_seek_visible:
             self.seek_row.set_visible(True)
             self._fullscreen_seek_visible = True
@@ -2388,11 +2398,10 @@ class IdcTvPley(Gtk.Application):
 
     def _schedule_fullscreen_seek_hide(self):
         source = getattr(self, "_fullscreen_seek_hide_source", None)
-        if source:
+        if source is not None:
             GLib.source_remove(source)
+            self._fullscreen_seek_hide_source = None
         if self.is_fullscreen:
-            # Use a millisecond timeout so it is reliably restarted on
-            # every motion event, rather than waiting for a coarse second tick.
             self._fullscreen_seek_hide_source = GLib.timeout_add(
                 3000, self._hide_fullscreen_seek_row
             )
