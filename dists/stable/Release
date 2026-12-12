@@ -1,0 +1,24 @@
+Origin: bieskholodov
+Label: IDC TV Player
+Suite: stable
+Codename: stable
+Architectures: all
+Components: main
+Description: IDC TV Player APT repository
+Date: Sat, 12 Dec 2026 14:46:18 +0000
+MD5Sum:
+ b7f3410848e13feb1c9cb0102a65cd9a              189 Release
+ 2c693d1b68197d5c31d8607b07060ae6              913 main/binary-all/Packages
+ 03c38024a8fb9238f37852b9dc0d7e61              568 main/binary-all/Packages.gz
+SHA1:
+ a4f9b4e7113a980457867d60b141bcddc624f4f3              189 Release
+ 6fb698da7f4861b44fb64345dccf6ec8a2e9475e              913 main/binary-all/Packages
+ c38955b350aa7ab25b4ddfb323c4ff005a3387a3              568 main/binary-all/Packages.gz
+SHA256:
+ e098a2d22e848f7b4c1e0d10652f1dbe803c13c1b3e4f4481867e084170c742a              189 Release
+ 7b25e9000d956be36bf71de53800c151417177c3d3ec322a0a0769d4e7b12b7a              913 main/binary-all/Packages
+ fed7cb741bb9d3962640e7a5adf76c4c0260d928f24e22a624bcdd9ada5a4b9c              568 main/binary-all/Packages.gz
+SHA512:
+ 6eafcfbbc5c423827677e8ad115028da2dc5a056bbd9b5a716a5ec2462451cd284567e7d754b140115d4a665f995ed89a7fa36318396016ddb5f952993f56fb9              189 Release
+ ee6b84d58639c618c5dd27eebf447cf9bd5ed56846fe210bb5be033c5527fe8a10d8bfafd9a2431f2adf6fc8001221dbf510d83466c17bbd9d7b0b44a0e41f58              913 main/binary-all/Packages
+ ac642fde38afd8556898eca9f49f801fd58d3969929e98806e64d74e936807e371ec60f04d257de19697586f91b2df88ec59f25f62b47c0e647565b0d84c9193              568 main/binary-all/Packages.gz
