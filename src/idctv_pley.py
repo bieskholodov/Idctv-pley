@@ -506,10 +506,22 @@ class IdcTvPley(Gtk.Application):
         self.channel_scroll = channel_scroll
         channel_scroll.set_min_content_width(125)
         channel_scroll.set_propagate_natural_width(False)
+        # Keep TV and video rows in separate list widgets. Switching views then
+        # only changes the visible child; it never detaches/re-attaches hundreds
+        # of GTK rows or triggers a full relayout of the other library.
+        self.library_stack = Gtk.Stack()
+        self.library_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.library_stack.set_hexpand(True)
+        self.library_stack.set_vexpand(True)
         self.channel_list = Gtk.ListBox()
         self.channel_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.channel_list.connect("row-activated", self._row_activated)
-        channel_scroll.set_child(self.channel_list)
+        self.video_list = Gtk.ListBox()
+        self.video_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.video_list.connect("row-activated", self._row_activated)
+        self.library_stack.add_named(self.channel_list, "tv")
+        self.library_stack.add_named(self.video_list, "videos")
+        channel_scroll.set_child(self.library_stack)
         split.set_start_child(channel_scroll)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -1259,6 +1271,7 @@ class IdcTvPley(Gtk.Application):
             return
         self.view_mode = key if key in ("favorites", "recent", "videos") else "all"
         is_videos = self.view_mode == "videos"
+        self.library_stack.set_visible_child_name("videos" if is_videos else "tv")
         # Make previous/next semantics explicit: in the library they switch videos,
         # elsewhere they switch channels. These buttons do not rewind the current file.
         if is_videos:
@@ -1511,13 +1524,8 @@ class IdcTvPley(Gtk.Application):
             tuple(sorted(getattr(self, "_group_expanded", {}).items())),
         )
         if getattr(self, "_channel_view_cache_key", None) == cache_key:
-            # The TV rows are retained while the shared ListBox displays videos.
-            # Reattach those existing widgets instead of rebuilding every group,
-            # channel row, drag controller and logo request on each switch.
-            while row := self.channel_list.get_row_at_index(0):
-                self.channel_list.remove(row)
-            for cached_row in getattr(self, "_channel_view_rows", ()):
-                self.channel_list.append(cached_row)
+            # The TV list remains mounted in its own stack page while videos are
+            # shown, so returning to TV requires no row rebuild or widget churn.
             return
         while row := self.channel_list.get_row_at_index(0):
             self.channel_list.remove(row)
@@ -2084,8 +2092,8 @@ class IdcTvPley(Gtk.Application):
         # them instantly when returning from the video library.
         self._video_list_generation += 1
         generation = self._video_list_generation
-        while row := self.channel_list.get_row_at_index(0):
-            self.channel_list.remove(row)
+        while row := self.video_list.get_row_at_index(0):
+            self.video_list.remove(row)
         query = self.search.get_text().strip().casefold()
         recent_order = {item.get("url"): index for index, item in enumerate(self.video_recent)}
         videos = [
@@ -2150,7 +2158,7 @@ class IdcTvPley(Gtk.Application):
                 row.channel = video
                 self._video_row_widgets[video.url] = (row, icon)
             self._video_rows[video.url] = icon
-            self.channel_list.append(row)
+            self.video_list.append(row)
 
         if end < len(videos):
             GLib.timeout_add(1, self._append_video_rows_batch, videos, end, generation)
@@ -2260,7 +2268,8 @@ class IdcTvPley(Gtk.Application):
             return
         current_url = self.current_channel.url if self.current_channel else None
         if current_url is None:
-            row = self.channel_list.get_selected_row()
+            active_list = self.video_list if self.view_mode == "videos" else self.channel_list
+            row = active_list.get_selected_row()
             selected = getattr(row, "channel", None) if row else None
             current_url = selected.url if selected else None
         index = next((i for i, channel in enumerate(candidates) if channel.url == current_url), -1)
@@ -2276,7 +2285,7 @@ class IdcTvPley(Gtk.Application):
             # Gtk.ListBoxRow so play_selected() doesn't reuse the old selection.
             index = 0
             while True:
-                candidate_row = self.channel_list.get_row_at_index(index)
+                candidate_row = self.video_list.get_row_at_index(index)
                 if candidate_row is None:
                     break
                 candidate = getattr(candidate_row, "channel", None)
@@ -2286,7 +2295,7 @@ class IdcTvPley(Gtk.Application):
                 index += 1
         if row:
             row.set_visible(True)
-            self.channel_list.select_row(row)
+            (self.video_list if self.view_mode == "videos" else self.channel_list).select_row(row)
         self.play_selected()
         # Starting a new MPV item can move keyboard focus away from the video
         # surface. Restore it so repeated Left/Right presses keep switching.
