@@ -397,6 +397,9 @@ class IdcTvPley(Gtk.Application):
         self.window = Gtk.ApplicationWindow(application=self, title="IDC TV Player")
         self.window.set_default_size(1100, 720)
         main_key_controller = Gtk.EventControllerKey.new()
+        # Capture keys before child widgets can consume them, so playback
+        # shortcuts remain responsive when focus moves away from the video.
+        main_key_controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         main_key_controller.connect("key-pressed", self._player_key_pressed)
         self.window.add_controller(main_key_controller)
 
