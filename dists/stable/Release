@@ -5,20 +5,20 @@ Codename: stable
 Architectures: all
 Components: main
 Description: IDC TV Player APT repository
-Date: Sat, 12 Dec 2026 14:47:28 +0000
+Date: Sat, 12 Dec 2026 15:13:04 +0000
 MD5Sum:
- 37da55561b3d54fdff94121700f4343d              189 Release
- d5634872e03dbedf698bd74f3ecbdb4c              913 main/binary-all/Packages
- f25dfab752f0765677a4ed8d095dd56f              570 main/binary-all/Packages.gz
+ 90ea9722ce56d53a42fd3438d8163456              189 Release
+ c49f663d0801a84d40125e6f2cb471ea              913 main/binary-all/Packages
+ 0aa818400ca6536f261e319ffd27a41d              570 main/binary-all/Packages.gz
 SHA1:
- ef69fbc7c5d377ed15c5963b431113a1e7d2dec5              189 Release
- 05b35b1552b170910db8dc1f078969887018c7f5              913 main/binary-all/Packages
- 69ddb9d975d4be08c80c0ab1c523664d4b22c261              570 main/binary-all/Packages.gz
+ 9abbdc4204ae7bf9b9ed8e11e538c80eda6b6c4f              189 Release
+ 32f88c1590f6a330bd4ee038578c611a7b7ed731              913 main/binary-all/Packages
+ 41d1dec9dce14fd468468fef7c22ab5ff464f8af              570 main/binary-all/Packages.gz
 SHA256:
- 82daafcc0409bc8ad7b1c41d20074fa30722c741529daec86e23afb7c282abc5              189 Release
- ba4008cabc96e9f0ae79d33cec054345229cbc048794e12bd767b4f90ec8490c              913 main/binary-all/Packages
- ebc80933f1e8bbe48238287efa1c1c8599dde451b14b26255adcfdfb8243d6ec              570 main/binary-all/Packages.gz
+ 1977a12d5d86165f45e3fcd930bde6027409715f1541efaa66507bf1833e8967              189 Release
+ 64072e08217252be80b0fbd0db4c53c2fc9876c9b6051d261fae20261baeb501              913 main/binary-all/Packages
+ a62c082ea22ff0104fab293852851868c05f6b5f2755cbe97f4c76961edc997e              570 main/binary-all/Packages.gz
 SHA512:
- 95737c771c08b2169a2c739eceb8378af77f67adc04b7f89c9d12789f72e5126d923246ac8c59d8d91d084c7f37b7a924511b616f4397e949bda65d702643d8e              189 Release
- ae1a7aba747ba236594e0acdf596ad287119b250ee876de5f1cc2130345d9890bdca7ba7a0ae98fc4371da0ef93495bc637b6001aaf61cb8c6065e24bfdacc3d              913 main/binary-all/Packages
- 8e71927ffcfbf8aabae0073fb51d12f030b3cd50be1b6b5cfa9803375dc82673090aabbf87b7b9d281274ba781386af2863d5ed013d121aa2547a61620132f05              570 main/binary-all/Packages.gz
+ 948e1640d585109fb24f2d801c3abd7e2fe8dd95ec8a70139eaeae29f0ec4f7380fee64ebadea6f330228102a750b645e9fb5fc894a03f7b30d09d91736b38ae              189 Release
+ 2f9dd897ba007c222011b4a632fc137ced0dfbda4c323a886f3cf2395da327c95ad0c3c73449f79542762907c8cc293132698890b7e21d09d128594770c44238              913 main/binary-all/Packages
+ 29c066369c410cf636084e37db7a7af5ab1d6e0fdbf83a2eef253414f78cd67a9075433082b275204138576946366eaf539039a796f104df3f98c6c785163bd8              570 main/binary-all/Packages.gz
