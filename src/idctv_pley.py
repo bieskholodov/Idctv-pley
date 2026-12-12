@@ -2764,6 +2764,16 @@ class IdcTvPley(Gtk.Application):
             pass
         return label
 
+    @staticmethod
+    def _is_russian_audio_language(language):
+        """Return True for common Russian language codes and labels."""
+        if not language:
+            return False
+        value = str(language).strip().casefold().replace("_", "-")
+        if value in ("ru", "rus", "russian", "русский", "русская", "русское", "рус"):
+            return True
+        return value.startswith(("ru-", "rus-", "russian ", "русский ", "русская ", "русское "))
+
     def _refresh_track_controls(self):
         if not self.player_pipeline:
             return GLib.SOURCE_REMOVE
@@ -2785,6 +2795,15 @@ class IdcTvPley(Gtk.Application):
                     aid = self.mpv_player.aid
                     sid = self.mpv_player.sid
                     ai = next((i for i, t in enumerate(audio) if t.get("id") == aid), 0)
+                    # Prefer Russian audio when a new video's tracks are discovered.
+                    russian_ai = next((i for i, t in enumerate(audio)
+                        if self._is_russian_audio_language(t.get("lang") or t.get("title"))), None)
+                    if russian_ai is not None:
+                        ai = russian_ai
+                        try:
+                            self.mpv_player.aid = audio[ai].get("id")
+                        except Exception as exc:
+                            print(f"[IDCTV-MPV] Russian audio selection failed: {exc}", flush=True)
                     si = next((i + 1 for i, t in enumerate(subtitles) if t.get("id") == sid), 0)
                     self.audio_track_dropdown.set_selected(ai if audio else 0)
                     self.subtitle_track_dropdown.set_selected(si)
@@ -2798,15 +2817,21 @@ class IdcTvPley(Gtk.Application):
             self._audio_track_count = audio_count
             self._subtitle_track_count = text_count
             audio_labels = []
+            russian_audio_index = None
             for i in range(audio_count):
                 label = _("Аудио: дорожка %d") % (i + 1)
                 try:
                     tags = self.player_pipeline.emit("get-audio-tags", i)
                     if tags:
                         for tag_name in (Gst.TAG_LANGUAGE_NAME, Gst.TAG_LANGUAGE_CODE):
-                            ok, value = tags.get_string(tag_name)
+                            try:
+                                ok, value = tags.get_string(tag_name)
+                            except (TypeError, AttributeError):
+                                continue
                             if ok and value:
                                 label = _("Аудио: %s — дорожка %d") % (value, i + 1)
+                                if self._is_russian_audio_language(value):
+                                    russian_audio_index = i
                                 break
                 except Exception:
                     pass
@@ -2819,6 +2844,11 @@ class IdcTvPley(Gtk.Application):
             am.splice(0, am.get_n_items(), audio_labels)
             sm = self.subtitle_track_dropdown.get_model()
             sm.splice(0, sm.get_n_items(), subtitle_labels)
+            if russian_audio_index is not None:
+                try:
+                    self.player_pipeline.set_property("current-audio", russian_audio_index)
+                except (TypeError, ValueError, GLib.Error) as exc:
+                    print(f"[IDCTV-GSTREAMER] Russian audio selection failed: {exc}", flush=True)
             self._updating_track_controls = False
         return GLib.SOURCE_CONTINUE
 
