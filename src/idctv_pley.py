@@ -2604,29 +2604,34 @@ class IdcTvPley(Gtk.Application):
         self._update_channel_info(channel)
         self.stop_player()
         self.video_title.set_text(channel.name)
-        self.video_hint.set_text("Подключение к потоку…")
-        if mpv is None or _GL is None:
-            self.video_hint.set_text("MPV не установлен. Нужны mpv, libmpv2, python3-mpv, python3-opengl и libepoxy0.")
-            self.status.set_text("Не удалось запустить поток: не найдены компоненты MPV/OpenGL.")
-            return
-        # A hidden Gtk.GLArea is not realized, and make_current() cannot
-        # initialize libmpv on an unrealized widget. Show it first and let GTK
-        # emit the real "realize" signal before starting playback.
-        self.mpv_area.set_visible(True)
-        GLib.timeout_add(50, self._start_mpv_channel, channel)
-
-    def _start_mpv_channel(self, channel):
-        if self.current_channel is not channel:
-            return GLib.SOURCE_REMOVE
-        if not self.mpv_area.get_realized():
-            return GLib.SOURCE_CONTINUE
+        self.video_hint.set_text("Подключение к потоку через GStreamer…")
         try:
-            if not self.mpv_area.mpv:
-                raise RuntimeError("Встроенный MPV не инициализирован. Проверьте сообщение [IDCTV-MPV] Initialization failed в терминале.")
-            self.mpv_area.play_uri(channel.url)
-            self.mpv_player = self.mpv_area.mpv
-            self.player_pipeline = self.mpv_player
-            self.video_picture.set_visible(False)
+            pipeline = Gst.ElementFactory.make("playbin", "idctv-player")
+            sink = Gst.ElementFactory.make("gtk4paintablesink", "idctv-video-sink")
+            if not pipeline or not sink:
+                raise RuntimeError("Не найден GStreamer playbin или gtk4paintablesink. Установите gstreamer1.0-gtk4.")
+            pipeline.set_property("video-sink", sink)
+            # Disable subtitles by default; they can be enabled in the track selector.
+            text_flag = 1 << 2  # GstPlayFlags.TEXT
+            pipeline_flags = int(pipeline.get_property("flags"))
+            pipeline.set_property("flags", pipeline_flags & ~text_flag)
+            pipeline.set_property("uri", channel.url)
+            bus = pipeline.get_bus()
+            bus.add_signal_watch()
+            bus.connect("message", self._on_player_message)
+            self.player_pipeline = pipeline
+            self.player_bus = bus
+            self.video_sink = sink
+            self.mpv_player = None
+            if self.mpv_area:
+                self.mpv_area.set_visible(False)
+            self.video_picture.set_visible(True)
+            result = pipeline.set_state(Gst.State.PLAYING)
+            if result == Gst.StateChangeReturn.FAILURE:
+                raise RuntimeError("GStreamer не смог запустить воспроизведение этого потока.")
+            paintable = sink.get_property("paintable")
+            if paintable:
+                self.video_picture.set_paintable(paintable)
             self.video_placeholder.set_visible(False)
             self.player_paused = False
             self.pause_button.set_label(_("Ⅱ Пауза"))
@@ -2645,18 +2650,14 @@ class IdcTvPley(Gtk.Application):
                 resume = self.video_positions.get(channel.url, 0)
                 if resume > 5:
                     GLib.timeout_add(1200, self._resume_video_position, resume)
-            self.video_hint.set_text("Встроенное воспроизведение MPV. Буфер сети — до 30 секунд.")
-            self.status.set_text(f"Воспроизводится: {channel.name}")
+            self.video_hint.set_text("Встроенное воспроизведение GStreamer. Используйте ползунок для перемотки.")
+            self.status.set_text(f"Подключение: {channel.name}")
         except Exception as exc:
-            self.mpv_player = None
-            self.player_pipeline = None
-            self.mpv_area.set_visible(False)
-            self.video_picture.set_visible(True)
-            self.video_placeholder.set_visible(True)
+            self.stop_player()
+            self.video_title.set_text(channel.name)
             self.video_hint.set_text(str(exc))
             self.status.set_text(f"Не удалось запустить поток: {exc}")
-            print(f"[IDCTV-MPV] Playback start failed: {exc}", flush=True)
-        return GLib.SOURCE_REMOVE
+            print(f"[IDCTV-GSTREAMER] Playback start failed: {exc}", flush=True)
 
     def _audio_track_selected(self, dropdown, _pspec):
         if self._updating_track_controls or not self.player_pipeline:
