@@ -2495,7 +2495,9 @@ class IdcTvPley(Gtk.Application):
         focus = self.window.get_focus() if self.window else None
         if isinstance(focus, (Gtk.Entry, Gtk.TextView, Gtk.SearchEntry)):
             return False
-        if keyval == 32 and self.current_channel:
+        has_item = self.current_channel is not None or self.view_mode == "videos"
+        # Space toggles pause/play both for TV and local video playback.
+        if keyval == 32 and has_item:
             self.toggle_player_pause()
             return True
         if keyval == 65307 and self.is_fullscreen:
@@ -2510,7 +2512,8 @@ class IdcTvPley(Gtk.Application):
         if keyval in (65362, 65364) and self.current_channel:
             self.change_volume(5 if keyval == 65362 else -5)
             return True
-        if keyval in (65361, 65363) and self.current_channel:
+        # Left/right switch the selected video or channel.
+        if keyval in (65361, 65363) and has_item:
             self.play_adjacent_channel(-1 if keyval == 65361 else 1)
             return True
         if keyval in (115, 83) and self.current_channel:
@@ -2522,7 +2525,10 @@ class IdcTvPley(Gtk.Application):
         if keyval == 65307:
             self._leave_fullscreen()
             return True
-        if keyval in (65361, 65363) and self.current_channel:
+        if keyval == 32 and self.current_channel:
+            self.toggle_player_pause()
+            return True
+        if keyval in (65361, 65363) and (self.current_channel or self.view_mode == "videos"):
             self.play_adjacent_channel(-1 if keyval == 65361 else 1)
             return True
         return False
