@@ -1508,6 +1508,13 @@ class IdcTvPley(Gtk.Application):
             tuple(sorted(getattr(self, "_group_expanded", {}).items())),
         )
         if getattr(self, "_channel_view_cache_key", None) == cache_key:
+            # The TV rows are retained while the shared ListBox displays videos.
+            # Reattach those existing widgets instead of rebuilding every group,
+            # channel row, drag controller and logo request on each switch.
+            while row := self.channel_list.get_row_at_index(0):
+                self.channel_list.remove(row)
+            for cached_row in getattr(self, "_channel_view_rows", ()):
+                self.channel_list.append(cached_row)
             return
         while row := self.channel_list.get_row_at_index(0):
             self.channel_list.remove(row)
@@ -1644,6 +1651,10 @@ class IdcTvPley(Gtk.Application):
             toggle.connect("clicked", toggle_group)
 
         self._channel_view_cache_key = cache_key
+        self._channel_view_rows = [
+            self.channel_list.get_row_at_index(index)
+            for index in range(self.channel_list.get_children().get_n_items())
+        ]
 
     def _drop_group_on_header(self, _target, dragged_name, _x, _y, target_name):
         """Move a dragged group before the target group and persist its position."""
@@ -2059,10 +2070,8 @@ class IdcTvPley(Gtk.Application):
 
     def populate_video_library(self):
         """Rebuild the video list in small batches to keep GTK responsive."""
-        # The TV channels and videos share one Gtk.ListBox. Once video rows
-        # replace channel rows, the cached TV view is no longer attached and
-        # must be rebuilt (including asynchronously loading channel logos).
-        self._channel_view_cache_key = None
+        # Keep references to detached TV rows so navigate() can reattach
+        # them instantly when returning from the video library.
         self._video_list_generation += 1
         generation = self._video_list_generation
         while row := self.channel_list.get_row_at_index(0):
