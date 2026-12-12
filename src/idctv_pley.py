@@ -1492,9 +1492,25 @@ class IdcTvPley(Gtk.Application):
         if self.view_mode == "videos":
             self.populate_video_library()
             return
+        query = self.search.get_text().strip().casefold() if hasattr(self, "search") else ""
+        # TV/channel rows include many GTK widgets and logos. Keep the existing
+        # widget tree when returning from the video library if the channel view
+        # data and filters have not changed.
+        channel_signature = tuple(
+            (c.name, c.url, c.group, c.logo) for c in self.channels
+        )
+        cache_key = (
+            self.view_mode, query, channel_signature,
+            tuple(sorted(self.favorites)), tuple(self.recent),
+            tuple((item.get("name"), item.get("url"), item.get("group"), item.get("logo"))
+                  for item in self.recent_channels),
+            tuple(self.group_order),
+            tuple(sorted(getattr(self, "_group_expanded", {}).items())),
+        )
+        if getattr(self, "_channel_view_cache_key", None) == cache_key:
+            return
         while row := self.channel_list.get_row_at_index(0):
             self.channel_list.remove(row)
-        query = self.search.get_text().strip().casefold() if hasattr(self, "search") else ""
         by_url = {c.url: c for c in self.channels}
         if self.view_mode == "recent":
             candidates = [Channel(item.get("name") or item.get("url", "Канал"), item.get("url", ""), item.get("group", "Без категории"), item.get("logo", "")) for item in self.recent_channels if item.get("url")]
@@ -1626,6 +1642,8 @@ class IdcTvPley(Gtk.Application):
                 self._save_state()
 
             toggle.connect("clicked", toggle_group)
+
+        self._channel_view_cache_key = cache_key
 
     def _drop_group_on_header(self, _target, dragged_name, _x, _y, target_name):
         """Move a dragged group before the target group and persist its position."""
