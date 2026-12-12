@@ -2207,6 +2207,15 @@ class IdcTvPley(Gtk.Application):
             row.set_visible(True)
             self.channel_list.select_row(row)
         self.play_selected()
+        # Starting a new MPV item can move keyboard focus away from the video
+        # surface. Restore it so repeated Left/Right presses keep switching.
+        if getattr(self, "mpv_area", None):
+            GLib.idle_add(self._restore_player_keyboard_focus)
+        
+    def _restore_player_keyboard_focus(self):
+        if getattr(self, "mpv_area", None) and self.mpv_area.get_visible():
+            self.mpv_area.grab_focus()
+        return GLib.SOURCE_REMOVE
 
     def _video_clicked(self, _gesture, n_press, _x, _y):
         if n_press == 2:
